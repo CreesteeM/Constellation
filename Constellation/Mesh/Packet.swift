@@ -71,6 +71,7 @@ nonisolated enum Payload: Equatable, Sendable {
     case meet(MeetingPoint)
     case ack(messageId: UUID, by: UUID)
     case niTok(from: UUID, to: UUID, token: Data)
+    case sos(SOSRequest)
 
     var type: PacketType {
         switch self {
@@ -79,6 +80,7 @@ nonisolated enum Payload: Equatable, Sendable {
         case .meet: .meet
         case .ack: .ack
         case .niTok: .niTok
+        case .sos: .sos
         }
     }
 
@@ -97,6 +99,11 @@ nonisolated enum Payload: Equatable, Sendable {
             w.uuid(mid); w.uuid(by)
         case let .niTok(from, to, token):
             w.uuid(from); w.uuid(to); w.raw(token)
+        case let .sos(request):
+            w.uuid(request.id); w.uuid(request.from); w.u8(sosKindCode(request.kind))
+            w.u8(request.lat != nil && request.lon != nil ? 1 : 0)
+            if let lat = request.lat, let lon = request.lon { w.double(lat); w.double(lon) }
+            w.date(request.timestamp)
         }
         return w.data
     }
@@ -124,9 +131,25 @@ nonisolated enum Payload: Equatable, Sendable {
             guard let from = r.uuid(), let to = r.uuid() else { return nil }
             return .niTok(from: from, to: to, token: r.rest())
         case .sos:
-            return nil
+            guard let id = r.uuid(), let from = r.uuid(), let rawKind = r.u8(),
+                  let kind = sosKind(rawKind), let hasLocation = r.u8() else { return nil }
+            var lat: Double?, lon: Double?
+            if hasLocation == 1 {
+                guard let decodedLat = r.double(), let decodedLon = r.double() else { return nil }
+                lat = decodedLat; lon = decodedLon
+            }
+            guard let timestamp = r.date() else { return nil }
+            return .sos(SOSRequest(id: id, from: from, kind: kind, lat: lat, lon: lon, timestamp: timestamp))
         }
     }
+}
+
+private nonisolated func sosKindCode(_ kind: SOSKind) -> UInt8 {
+    switch kind { case .medical: 1; case .lost: 2; case .unsafe: 3 }
+}
+
+private nonisolated func sosKind(_ code: UInt8) -> SOSKind? {
+    switch code { case 1: .medical; case 2: .lost; case 3: .unsafe; default: nil }
 }
 
 // MARK: - Byte helpers (big-endian)

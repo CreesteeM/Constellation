@@ -23,7 +23,7 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Constellation folosește Bluetooth ca să-ți găsească prietenii fără semnal.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Ca să scanezi codul QR al constelației.</string>
+	<string>Ca să scanezi codul QR și, dacă activezi Asistență cameră, să folosească ARKit pentru a îmbunătăți direcția către prietenul pe care îl cauți.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ca să le arăți prietenilor unde ești pe harta NIBIRU, chiar și offline.</string>
 	<key>NSNearbyInteractionUsageDescription</key>

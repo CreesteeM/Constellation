@@ -389,6 +389,10 @@ Apple confirmă că radiourile consumă baterie și că throttling-ul din backgr
 - **Gateway mode:** orice telefon din mesh care are conectivitate (`NWPathMonitor` = `.satisfied`) urcă heat samples și SOS-urile primite prin relay. În demo: la final, telefonul 1 iese din mod avion și SOS-ul apare pe dashboard.
   - Conexiunea către IP-ul local al laptopului cere `NSLocalNetworkUsageDescription` și excepția ATS `NSAllowsLocalNetworking` **[N]**.
   - Alternativ: un endpoint HTTPS găzduit. Fără chei de service incluse în `.ipa`.
+- **Variantă de pilot cu Raspberry Pi:** un Pi cu BLE + Wi‑Fi/Ethernet poate sta într-un punct cu personal (de ex. punctul medical sau centrul de informare), poate primi/relay-a pachete BLE și le poate preda serverului local al organizatorului. Astfel, nu depindem de un telefon personal lăsat permanent ca gateway, iar mai multe noduri pot extinde acoperirea.
+  - Îl tratăm ca opțiune cu cost redus și instalare simplă, dar **prețul, alimentarea, raza BLE și integrarea BlueZ cu serviciul GATT al aplicației trebuie validate pe hardware** înainte de estimarea bugetului sau a acoperirii.
+  - Raspberry Pi-ul este pilot ulterior, nu dependență pentru demo-ul hackathonului: demo-ul rămâne telefon gateway → dashboard pe laptop.
+  - Relay-ul trebuie să păstreze SOS-ul criptat până la componenta staff autorizată; gateway-ul nu trebuie să expună locația pe o interfață publică.
 
 ### 6.10 Confidențialitate (privacy by design)
 | Principiu | Implementare |
@@ -710,6 +714,7 @@ Ora de start din 12 dec **nu e publicată**. Planul presupune **T0 = 12 dec, 10:
 | Juriul trece pe la noi înainte să avem ceva de arătat și nu suntem selectați | Mediu / foarte mare | Mod demo funcțional din ~T+3h, demo walkthrough-ready la 17–18 |
 | Scor < 2,5, deci fără premiu chiar dacă intrăm în finală | Mic / foarte mare | Funcționalitate reală peste spectacol |
 | Wi-Fi-ul sălii izolează clienții, deci gateway-ul sau dashboard-ul nu prind telefonul | Mediu / mic | Dashboard simulat local. Gateway-ul e bonus. Hotspot de pe laptop |
+| Raspberry Pi-ul pare simplu/ieftin, dar BLE/GATT, alimentarea și montarea pot cere integrare suplimentară | Mediu / mediu | Pilot cu un singur nod la un punct cu personal; măsurăm raza, livrarea SOS și uptime înainte să propunem mai multe noduri |
 | Interferențe BLE / 2,4 GHz în sala plină | Mediu / mediu | RSSI netezit, retry, demo la distanță mică, mod demo nivelul 2 |
 | Drepturi pe harta NIBIRU sau pe logo | Mediu / mediu | Cere permisiunea. Fallback: schemă proprie. Fără logo |
 | Predare întârziată | Mic / fatal | Predare la 10:00–10:15, linkurile pregătite din noapte |
@@ -735,6 +740,7 @@ Ora de start din 12 dec **nu e publicată**. Planul presupune **T0 = 12 dec, 10:
 | 14 | Datele Beach, Please! 2026 și „~90k/zi” (2025 implică ~100k/zi) | Neesențial. Folosiți cifrele NIBIRU |
 | 15 | Paragrafele exacte din EDPB 02/2026 despre locație și praguri k | Citit din PDF dacă juriul insistă |
 | 16 | Dacă `com.apple.developer.wifi-aware` e self-serve (relevant doar pentru „viitor”) | — |
+| 17 | Ce model Raspberry Pi și ce adaptor/alimentare oferă cel mai bun cost pentru un gateway BLE permanent; poate implementa stabil serviciul GATT folosit de iOS? | Probe pe un singur Pi la un punct de personal; verificăm acoperirea BLE, relay-ul SOS, trimiterea locală către dashboard și recuperarea după restart |
 
 ---
 

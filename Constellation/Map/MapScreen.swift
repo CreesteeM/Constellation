@@ -19,15 +19,26 @@ struct MapScreen: View {
     @State private var pinLabel = SiteMap.meetingLabels[0]
     @State private var finding: UUID?
     @State private var viewSize: CGSize = .zero
+    @State private var chrome: [String: CGRect] = [:]   // glass overlays POI labels must not slide under
+    @State private var buttonPulse: [String: Int] = [:]
 
     var body: some View {
         ZStack {
             GeometryReader { geo in mapLayer(geo.size) }
                 .ignoresSafeArea()
         }
-        .overlay(alignment: .top) { topBar }
-        .overlay(alignment: .trailing) { if !placingPin { toolbar } }
-        .overlay(alignment: .bottom) { placingPin ? AnyView(pinBar) : AnyView(bottomBar) }
+        .overlay(alignment: .top) { topBar.tracksFrame("top", in: $chrome) }
+        .overlay(alignment: .trailing) { if !placingPin { toolbar.tracksFrame("tools", in: $chrome) } }
+        .overlay(alignment: .bottom) {
+            Group {
+                if placingPin {
+                    pinBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    bottomBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .tracksFrame("bottom", in: $chrome)
+        }
         .sheet(item: $selected) { id in
             if let m = store.members[id] {
                 MemberSheet(member: m,
@@ -47,19 +58,16 @@ struct MapScreen: View {
     private func mapLayer(_ size: CGSize) -> some View {
         let t = MapTransform(view: size, zoom: zoom, offset: offset)
         return ZStack {
-            Nibiru.bg
-            if let img = SiteMap.image {
-                // Official map, dimmed on black so stars and lines stay the content (SPEC §7.4).
-                Image(uiImage: img).resizable()
-                    .frame(width: SiteMap.size.width * t.k, height: SiteMap.size.height * t.k)
-                    .position(t.screen(CGPoint(x: SiteMap.size.width / 2, y: SiteMap.size.height / 2)))
-                    .saturation(0.85)
-                    .colorMultiply(Color(hex: 0x6A5C7C))   // night tint: pastel map → dusk, stars pop
-                    .allowsHitTesting(false)
-            }
+            // Continue the venue palette beyond the drawn map bounds, so panning never
+            // exposes the app's black starfield as an abrupt edge.
+            LinearGradient(
+                colors: [Color(hex: 0x18251F), Color(hex: 0x14252A), Color(hex: 0x102B3B)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            siteArtwork(t, avoid: Array(chrome.values))
             TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
                 Canvas { ctx, _ in
-                    drawPlaceLabels(in: &ctx, t: t)
                     drawConstellation(in: &ctx, t: t, time: tl.date.timeIntervalSinceReferenceDate)
                 }
             }
@@ -94,10 +102,39 @@ struct MapScreen: View {
                                              height: baseOffset.height + $0.translation.height) }
                 .onEnded { _ in baseOffset = offset },
             MagnifyGesture()
-                .onChanged { zoom = min(5, max(0.5, baseZoom * $0.magnification)) }
+                .onChanged { zoom = min(5, max(0.2, baseZoom * $0.magnification)) }
                 .onEnded { _ in baseZoom = zoom }))
         .onAppear { viewSize = size; recenter() }
         .onChange(of: size) { viewSize = size }
+    }
+
+    /// Native redraw of the official map (SiteTerrain) with legend locations as markers and labels.
+    private func siteArtwork(_ t: MapTransform, avoid: [CGRect]) -> some View {
+        Canvas { ctx, canvasSize in
+            var terrain = ctx   // SiteTerrain applies its own site→screen transform; keep ctx in screen space
+            SiteTerrain.draw(in: &terrain, size: canvasSize, k: t.k) { t.screen(CGPoint(x: $0, y: $1)) }
+            // Stages label first; a label that would overlap another or the glass chrome is skipped.
+            var taken = avoid.map { $0.insetBy(dx: -6, dy: -6) }
+            let pois = SiteMap.pois.sorted(by: { $0.kind == .stage && $1.kind != .stage })
+            let radii = pois.map { POIMarkers.draw($0, at: t.screen($0.at), k: t.k, in: &ctx) }
+            for (poi, r) in zip(pois, radii) {
+                let c = t.screen(poi.at)
+                taken.append(CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            }
+            for (poi, radius) in zip(pois, radii) {
+                let c = t.screen(poi.at)
+                let label = ctx.resolve(Text(poi.name).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(hex: 0x1A1020)))
+                let size = label.measure(in: canvasSize)
+                let at = CGPoint(x: c.x, y: c.y + radius + 5 + size.height / 2)
+                let box = CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height)
+                    .insetBy(dx: -5, dy: -2)   // white pill keeps labels legible on the light map
+                if taken.contains(where: { $0.intersects(box) }) { continue }
+                taken.append(box)
+                ctx.fill(Path(roundedRect: box, cornerRadius: box.height / 2), with: .color(.white.opacity(0.88)))
+                ctx.draw(label, at: at)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     // MARK: - Stars and lines
@@ -170,25 +207,25 @@ struct MapScreen: View {
         m < 1000 ? "\(Int(m.rounded())) m" : String(format: "%.1f km", m / 1000)
     }
 
-    /// Stage names on top of the official map's letter markers.
-    private func drawPlaceLabels(in ctx: inout GraphicsContext, t: MapTransform) {
-        for poi in SiteMap.pois where poi.kind == .stage {
-            let c = t.screen(poi.at)
-            let label = ctx.resolve(Text(poi.name.uppercased()).font(.system(size: 10, weight: .heavy)).tracking(0.4).foregroundStyle(.black))
-            let sz = label.measure(in: CGSize(width: 300, height: 30))
-            let r = CGRect(x: c.x - sz.width / 2 - 7, y: c.y + 14, width: sz.width + 14, height: sz.height + 6)
-            ctx.fill(Path(roundedRect: r, cornerRadius: r.height / 2), with: .color(Nibiru.pink))
-            ctx.draw(label, at: CGPoint(x: r.midX, y: r.midY))
-        }
-    }
-
+    /// Centers on me; with no fix on site, frames the central festival area left of the toolbar.
     private func recenter() {
         guard viewSize != .zero else { return }
-        let target = store.myFix.flatMap { SiteMap.contains($0) ? SiteMap.point($0) : nil }
-            ?? CGPoint(x: SiteMap.siteRect.midX, y: SiteMap.siteRect.midY)
-        let t = MapTransform(view: viewSize, zoom: zoom, offset: .zero)
-        let p = t.screen(target)
-        offset = CGSize(width: viewSize.width / 2 - p.x, height: viewSize.height / 2 - p.y)
+        let usable = viewSize.width - (48 + Nibiru.Space.l + Nibiru.Space.s)   // minus the toolbar strip
+        var center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
+        let target: CGPoint
+        if let f = store.myFix, SiteMap.contains(f) {
+            target = SiteMap.point(f)
+        } else {
+            let festivalFocus = CGRect(x: 1500, y: 430, width: 1750, height: 1450)
+            target = CGPoint(x: festivalFocus.midX, y: festivalFocus.midY)
+            let fitK = min((usable - 2 * Nibiru.Space.xxl) / festivalFocus.width,
+                           (viewSize.height - 320) / festivalFocus.height)
+            zoom = fitK / MapTransform(view: viewSize, zoom: 1, offset: .zero).k
+            baseZoom = zoom
+            center.x = usable / 2
+        }
+        let p = MapTransform(view: viewSize, zoom: zoom, offset: .zero).screen(target)
+        offset = CGSize(width: center.x - p.x, height: center.y - p.y)
         baseOffset = offset
     }
 
@@ -230,10 +267,10 @@ struct MapScreen: View {
     private var toolbar: some View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
-                toolButton("location.fill") { withAnimation(.snappy) { recenter() } }
-                toolButton("mappin.and.ellipse") { placingPin = true }
-                toolButton("message.fill", badge: store.unread) { messageTo = nil; showMessages = true }
-                toolButton("qrcode") { showInvite = true }
+                toolButton("location.fill", label: "Recentrează harta") { withAnimation(.spring(response: 0.48, dampingFraction: 0.78)) { recenter() } }
+                toolButton("mappin.and.ellipse", label: "Pune punct de întâlnire") { withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { placingPin = true } }
+                toolButton("message.fill", label: "Mesaje", badge: store.unread) { messageTo = nil; showMessages = true }
+                toolButton("qrcode", label: "Invită prieteni") { showInvite = true }
                 Menu {
                     Button("Recap-ul serii", systemImage: "sparkles") { showRecap = true }
                     Button(store.demoMode ? "Oprește modul demo" : "Mod demo", systemImage: "wand.and.stars") { store.toggleDemo() }
@@ -250,12 +287,18 @@ struct MapScreen: View {
         .padding(.trailing, Nibiru.Space.l)
     }
 
-    private func toolButton(_ symbol: String, badge: Int = 0, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func toolButton(_ symbol: String, label: String, badge: Int = 0, action: @escaping () -> Void) -> some View {
+        Button {
+            buttonPulse[symbol, default: 0] += 1
+            withAnimation(.snappy(duration: 0.24), action)
+        } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+                .symbolEffect(.bounce, value: buttonPulse[symbol, default: 0])
                 .foregroundStyle(Nibiru.text).frame(width: 48, height: 48)
         }
+        .accessibilityLabel(label)
         .glassEffect(.regular.interactive(), in: .circle)
+        .sensoryFeedback(.selection, trigger: buttonPulse[symbol, default: 0])
         .overlay(alignment: .topTrailing) {
             if badge > 0 {
                 Text("\(badge)").font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
@@ -295,20 +338,22 @@ struct MapScreen: View {
     private var pinBar: some View {
         VStack(spacing: Nibiru.Space.m) {
             NibiruCaption(text: "Pune punct de întâlnire")
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 6) {
-                    ForEach(SiteMap.meetingLabels, id: \.self) { l in
-                        GlassChip(title: l, selected: l == pinLabel) { pinLabel = l }
+            ScrollView(.horizontal, showsIndicators: false) {
+                GlassEffectContainer(spacing: 6) {
+                    HStack(spacing: 6) {
+                        ForEach(SiteMap.meetingLabels, id: \.self) { l in
+                            GlassChip(title: l, selected: l == pinLabel) { pinLabel = l }
+                        }
                     }
                 }
             }
             HStack(spacing: Nibiru.Space.m) {
-                Button("Renunță") { placingPin = false }.buttonStyle(.nibiruGlass)
+                Button("Renunță") { withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false } }.buttonStyle(.nibiruGlass)
                 Button("Pune aici") {
                     let c = SiteMap.coordinate(MapTransform(view: viewSize, zoom: zoom, offset: offset)
                         .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)))
                     store.setMeetingPoint(lat: c.latitude, lon: c.longitude, label: pinLabel)
-                    placingPin = false
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false }
                 }
                 .buttonStyle(.nibiruPink)
             }
@@ -335,6 +380,14 @@ struct MapTransform {
     func site(_ s: CGPoint) -> CGPoint {
         CGPoint(x: (s.x - view.width / 2 - offset.width) / k + SiteMap.size.width / 2,
                 y: (s.y - view.height / 2 - offset.height) / k + SiteMap.size.height / 2)
+    }
+}
+
+private extension View {
+    /// Records this view's on-screen frame under `key` (cleared when it disappears).
+    func tracksFrame(_ key: String, in frames: Binding<[String: CGRect]>) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.wrappedValue[key] = $0 }
+            .onDisappear { frames.wrappedValue[key] = nil }
     }
 }
 

@@ -56,28 +56,47 @@ nonisolated enum SiteMap {
 
     // MARK: Places (pixel positions of the official map's markers)
 
-    enum Kind { case stage, experience, entrance, medical }
+    enum Kind { case stage, experience, sport, music, entrance, medical }
 
     struct POI: Identifiable {
         let name: String
         let kind: Kind
         let at: CGPoint
-        var id: String { name }
+        var id: String { "\(name)#\(Int(at.x))" }
     }
 
+    /// Legend locations of the official map, measured on the full-res image (big violet letter circles).
     static let pois: [POI] = [
-        POI(name: "Nibiru Arena", kind: .stage, at: CGPoint(x: 2585, y: 1622)),
-        POI(name: "Center Stage", kind: .stage, at: CGPoint(x: 3206, y: 684)),
-        POI(name: "Berăria Nibiru", kind: .stage, at: CGPoint(x: 1771, y: 732)),
-        POI(name: "The Fool", kind: .stage, at: CGPoint(x: 2940, y: 1298)),
-        POI(name: "Space Theatre", kind: .experience, at: CGPoint(x: 2868, y: 1075)),
-        POI(name: "Muzeul Planetelor", kind: .experience, at: CGPoint(x: 2239, y: 1346)),
-        POI(name: "Parc de distracții", kind: .experience, at: CGPoint(x: 2069, y: 552)),
-        POI(name: "Roata panoramică", kind: .experience, at: CGPoint(x: 1992, y: 1001)),
-        POI(name: "Hype Play", kind: .experience, at: CGPoint(x: 3034, y: 1406)),
-        POI(name: "Punct medical", kind: .medical, at: CGPoint(x: 1603, y: 953)),
-        POI(name: "Acces rapid N", kind: .entrance, at: CGPoint(x: 1560, y: 427)),
-        POI(name: "Acces rapid S", kind: .entrance, at: CGPoint(x: 3384, y: 1788)),
+        // Locații NIBIRU (A–D)
+        POI(name: "Nibiru Arena", kind: .stage, at: CGPoint(x: 2583, y: 1625)),
+        POI(name: "Nibiru Central Stage", kind: .stage, at: CGPoint(x: 3208, y: 685)),
+        POI(name: "Berăria Nibiru by Ursus", kind: .stage, at: CGPoint(x: 1772, y: 733)),
+        POI(name: "The Fool Stand-up Comedy", kind: .stage, at: CGPoint(x: 2940, y: 1306)),
+        // Experiențe (E–N)
+        POI(name: "Hype Play", kind: .experience, at: CGPoint(x: 3036, y: 1406)),
+        POI(name: "Parc de distracții", kind: .experience, at: CGPoint(x: 2071, y: 551)),
+        POI(name: "Muzeul Planetelor", kind: .experience, at: CGPoint(x: 2240, y: 1345)),
+        POI(name: "Roata panoramică", kind: .experience, at: CGPoint(x: 2011, y: 891)),
+        POI(name: "Nibiru Space Theatre", kind: .experience, at: CGPoint(x: 2870, y: 1076)),
+        POI(name: "Tiroliana Lidl", kind: .experience, at: CGPoint(x: 2367, y: 1165)),
+        POI(name: "Internet Cafe: Aryo Gaming", kind: .experience, at: CGPoint(x: 3034, y: 1046)),
+        POI(name: "Expo Reptile", kind: .experience, at: CGPoint(x: 1978, y: 1103)),
+        POI(name: "Soundwaves Tattoo", kind: .experience, at: CGPoint(x: 3101, y: 1085)),
+        POI(name: "Codițe Afro by Nazra", kind: .experience, at: CGPoint(x: 2787, y: 975)),
+        // Sport (O–Q)
+        POI(name: "Teren de basket by BT", kind: .sport, at: CGPoint(x: 2311, y: 825)),
+        POI(name: "Terenuri de padel by Lidl", kind: .sport, at: CGPoint(x: 2412, y: 827)),
+        POI(name: "Roller rink by Energy Games", kind: .sport, at: CGPoint(x: 1748, y: 1016)),
+        // Music Spot (R–V)
+        POI(name: "Eclipse Music Spot", kind: .music, at: CGPoint(x: 2642, y: 905)),
+        POI(name: "Domeniile Mitroi", kind: .music, at: CGPoint(x: 2249, y: 618)),
+        POI(name: "The Bus", kind: .music, at: CGPoint(x: 2100, y: 1011)),
+        POI(name: "Piațeta Nibiru", kind: .music, at: CGPoint(x: 2803, y: 1127)),
+        // Acces și facilități
+        POI(name: "Acces rapid N", kind: .entrance, at: CGPoint(x: 1563, y: 429)),
+        POI(name: "Acces rapid S", kind: .entrance, at: CGPoint(x: 3384, y: 1786)),
+        POI(name: "Spital", kind: .medical, at: CGPoint(x: 1606, y: 954)),
+        POI(name: "Caravana cu medici", kind: .medical, at: CGPoint(x: 2416, y: 1338)),
     ]
 
     static func poi(_ name: String) -> CGPoint { pois.first { $0.name == name }!.at }

@@ -11,8 +11,11 @@
 |---|---|---|---|
 | `SPEC.md` | scris înainte de eveniment (fără cod), cercetare asistată de AI | — | Permis de Art. 5.2 |
 | `AGENTS.md`, `CLAUDE.md` | asistat | Claude Code | |
-| `Constellation-Logo.svg`, `Constellation/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png` | generate | Codex | Logo vectorial și iconiță iOS 1024×1024, pe negru cu stele roz `#FFA0D1`; fără marca NIBIRU |
+| `Constellation-Logo.svg`, `Constellation/AppIcon.icon` | generate în Codex și Icon Composer | Codex | Logo vectorial și iconiță iOS în Icon Composer, pe negru cu stele roz `#FFA0D1`; fără marca NIBIRU |
+| `Constellation/Map/MapScreen.swift` | asistat | Codex GPT-6 | Harta oficială ca fundal, cu markere și etichete pentru locațiile din legendă (Claude Code) |
+| `Constellation/Map/POIMarkers.swift`, POI-urile din `SiteMap.swift` | generat, integrat de Claude Code | Codex GPT (orchestrat de Claude Code) | Markere SF Symbols per tip; locațiile din legenda hărții oficiale plasate pe hartă |
 | `dashboard/index.html` | generat | Claude Code | Dashboard F8: heatmap Canvas 2D pe harta oficială, generator simulat, suprimare k, flux SOS fictiv |
+| `Constellation/Core`, `Constellation/Mesh`, `Constellation/Messages`, `dashboard/gateway.py`, flux SOS live din `dashboard/index.html` | asistat | Codex GPT-6 | Cerere de ajutor BLE, gateway HTTP local, confirmare staff și UI; prototip de demo |
 
 ## Biblioteci și asset-uri terțe
 | Nume | Licență | Unde |
@@ -28,3 +31,14 @@
 
 ## Conținut generat de AI
 - _de etichetat aici orice imagine / text generat._
+| `Constellation/App/OnboardingView.swift` | asistat | Codex GPT-6 | Respirație subtilă pentru planeta onboarding; oprită când Reduce Motion e activ |
+| `Constellation/LiveActivity/LiveActivityController.swift` | asistat | Codex GPT-6 | Serializare și invalidare update-uri după încheiere; închide toate activitățile Constellation active |
+| `README.md` | generat | Codex GPT-6 | Documentație GitHub în română pentru prototipul iOS și dashboard |
+| `docs/screenshots/map-demo.png` | captură | Codex GPT-6 | Captură din simulatorul iPhone 17 pentru galeria README; date fictive |
+| `Constellation/Map/MapScreen.swift` | asistat | Codex GPT-6 | Microanimații tactile pentru controalele hărții, etichete VoiceOver și tranziție animată pentru modul de plasare pin |
+| `Constellation/Map/MapScreen.swift` | asistat | Codex GPT-6 | Încadrare inițială mai apropiată pe zona festivalului și fundal continuu în afara hărții |
+| `Constellation/LiveActivity/LiveActivityController.swift` | asistat | Codex GPT-6 | Capturează identificatorii activităților pentru închidere serializată, compatibilă Swift 6 |
+| `Constellation/Group/GroupSheets.swift`, `Constellation/Messages/MessagesSheet.swift`, `Constellation/Recap/RecapSheet.swift` | asistat | Codex GPT-6 | Închidere explicită pentru sheet-uri, feedback la copierea invitației, chip-uri scrollabile și controale mai ușor de folosit |
+| `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | Comutator accesibil pentru ARKit Camera Assistance și fallback explicit pentru dispozitive/demo fără suport |
+| `Constellation/Finder/FinderView.swift`, `Constellation/Mesh/SimulatedFriends.swift` | asistat | Codex GPT-6 | Camera Assistance simulată în modul demo, rază extinsă pentru săgeată și marcaj vizibil DEMO |
+| `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | Instrucțiuni UWB pentru ambele persoane; afișarea reciprocă a distanței și direcției |

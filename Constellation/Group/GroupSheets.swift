@@ -24,10 +24,21 @@ struct QRCodeView: View {
 /// Shows the constellation's QR so friends can join offline.
 struct InviteSheet: View {
     @Environment(ConstellationStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
 
     var body: some View {
         VStack(spacing: Nibiru.Space.xl) {
-            NibiruCaption(text: "Invită stele")
+            HStack {
+                NibiruCaption(text: "Invită stele")
+                Spacer()
+                Button("Închide", systemImage: "xmark") { dismiss() }
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 14, weight: .bold))
+                    .frame(width: 40, height: 40)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Închide invitația")
+            }
             Text(store.group?.name ?? "").nibiruDisplay(28).multilineTextAlignment(.center)
             if let url = store.group?.joinURL {
                 QRCodeView(text: url)
@@ -36,8 +47,12 @@ struct InviteSheet: View {
                     .frame(maxWidth: 300)
                 Text("Arată-le prietenilor codul ăsta. Merge și fără semnal.")
                     .font(.system(size: 15)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
-                Button("Copiază codul", systemImage: "doc.on.doc") { UIPasteboard.general.string = url }
-                    .buttonStyle(.nibiruGlass)
+                Button(copied ? "Cod copiat" : "Copiază codul", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                    UIPasteboard.general.string = url
+                    withAnimation(.snappy) { copied = true }
+                }
+                .buttonStyle(.nibiruGlass)
+                .sensoryFeedback(.success, trigger: copied)
             }
         }
         .padding(Nibiru.Space.xl)
@@ -50,6 +65,7 @@ struct InviteSheet: View {
 /// Join: scan the QR in-app (DataScanner), or paste the code as a fallback.
 struct JoinSheet: View {
     let onJoin: (GroupInfo) -> Void
+    @Environment(\.dismiss) private var dismiss
     @State private var pasted = ""
     @State private var error: String?
 
@@ -57,7 +73,14 @@ struct JoinSheet: View {
 
     var body: some View {
         VStack(spacing: Nibiru.Space.l) {
-            NibiruCaption(text: "Intră în constelație").padding(.top, Nibiru.Space.xl)
+            HStack {
+                NibiruCaption(text: "Intră în constelație")
+                Spacer()
+                Button("Închide", systemImage: "xmark") { dismiss() }
+                    .labelStyle(.iconOnly).font(.system(size: 14, weight: .bold))
+                    .frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Închide scanarea")
+            }.padding(.top, Nibiru.Space.xl)
             if scannerReady {
                 QRScanner { code in
                     if let info = GroupInfo(joinURL: code) { onJoin(info) } else { error = "Codul ăsta nu e o constelație." }

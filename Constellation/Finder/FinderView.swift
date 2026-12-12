@@ -23,7 +23,16 @@ struct FinderView: View {
 
             VStack(spacing: Nibiru.Space.xl) {
                 VStack(spacing: 4) {
-                    NibiruCaption(text: "Final approach")
+                    HStack(spacing: 6) {
+                        NibiruCaption(text: "Final approach")
+                        if finder.isSimulated {
+                            Text("DEMO")
+                                .font(.system(size: 10, weight: .heavy))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(Nibiru.pink, in: .capsule)
+                        }
+                    }
                     Text(m?.name ?? "").nibiruDisplay(34)
                 }
                 .padding(.top, Nibiru.Space.xxl)
@@ -54,18 +63,67 @@ struct FinderView: View {
                     ProximityBar(proximity: m?.proximity ?? .outOfRange).frame(width: 200)
                     Text(found ? "" : statusText(finder.state, hasDirection: finder.azimuth != nil))
                         .font(.system(size: 14)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
+                    if !found {
+                        Text("Pentru săgeata UWB, ține Constellation deschisă pe ambele telefoane. Și tu vei vedea distanța și direcția către prietenul care te caută.")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Nibiru.textMuted)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 4)
+                    }
                 }
                 Spacer()
 
                 GlassEffectContainer(spacing: Nibiru.Space.m) {
-                    HStack(spacing: Nibiru.Space.m) {
-                        if NearbyFinder.supportsCameraAssist {
-                            Button { store.finder.cameraAssist.toggle() } label: {
-                                Label("Asistență cameră", systemImage: finder.cameraAssist ? "camera.fill" : "camera")
+                    VStack(spacing: Nibiru.Space.m) {
+                        if finder.isSimulated || NearbyFinder.supportsCameraAssist {
+                            Toggle(isOn: Binding(
+                                get: { store.finder.cameraAssist },
+                                set: { store.finder.cameraAssist = $0 }
+                            )) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: finder.cameraAssist ? "camera.fill" : "camera")
+                                        .foregroundStyle(Nibiru.pink)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(finder.isSimulated ? "Asistență cameră · demo" : "Asistență cameră")
+                                            .font(.system(size: 14, weight: .semibold))
+                                        Text(finder.isSimulated
+                                             ? "Simulează o direcție mai stabilă la distanță mai mare"
+                                             : "Ajută săgeata în locuri aglomerate")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(Nibiru.textMuted)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
                             }
-                            .buttonStyle(GlassPillButtonStyle(selected: finder.cameraAssist))
+                            .tint(Nibiru.pink)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .glassEffect(.regular, in: .rect(cornerRadius: Nibiru.Radius.base))
+                            .accessibilityHint(finder.isSimulated
+                                ? "În demo, extinde raza simulată a săgeții; nu pornește camera reală."
+                                : "Activează ARKit pentru a îmbunătăți direcția UWB. Poate solicita acces la cameră.")
+                        } else {
+                            Label {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Asistență cameră indisponibilă")
+                                        .font(.system(size: 13, weight: .semibold))
+                                    Text("Te ghidează în continuare distanța și proximitatea Bluetooth.")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Nibiru.textMuted)
+                                }
+                            } icon: {
+                                Image(systemName: "camera.slash").foregroundStyle(Nibiru.textMuted)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                            .padding(12)
+                            .background(Nibiru.card, in: .rect(cornerRadius: Nibiru.Radius.base))
                         }
-                        Button("Gata, l-am găsit") { dismiss() }.buttonStyle(.nibiruPink)
+                        Button("Gata, l-am găsit") { dismiss() }
+                            .buttonStyle(.nibiruPink)
+                            .frame(maxWidth: .infinity)
                     }
                 }
             }

@@ -47,9 +47,9 @@ final class SimulatedFriends {
         friends = [
             Self.mihaiId: Friend(id: Self.mihaiId, name: "Mihai", color: 1, at: poi("Nibiru Arena"),
                                  route: [poi("Nibiru Arena"), poi("Muzeul Planetelor"), poi("Roata panoramică"),
-                                         poi("Berăria Nibiru"), poi("Parc de distracții"), poi("Center Stage"),
-                                         poi("Space Theatre"), poi("The Fool"), poi("Hype Play")]),
-            Self.ioanaId: Friend(id: Self.ioanaId, name: "Ioana", color: 2, at: poi("Berăria Nibiru"),
+                                         poi("Berăria Nibiru by Ursus"), poi("Parc de distracții"), poi("Nibiru Central Stage"),
+                                         poi("Nibiru Space Theatre"), poi("The Fool Stand-up Comedy"), poi("Hype Play")]),
+            Self.ioanaId: Friend(id: Self.ioanaId, name: "Ioana", color: 2, at: poi("Berăria Nibiru by Ursus"),
                                  route: [], hops: 2, frozenFixAge: 12 * 60),
         ]
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -92,6 +92,9 @@ final class SimulatedFriends {
     func approach(_ id: UUID) {
         approaching = id
         finder.startSimulated(id)
+        if let f = friends[id], let me = myPoint() {
+            feedFinder(f, me: me, meters: distance(f.at, me))
+        }
     }
 
     func stopApproach() { approaching = nil }
@@ -136,10 +139,15 @@ final class SimulatedFriends {
     }
 
     private func feedFinder(_ f: Friend, me: CGPoint?, meters: Double) {
-        guard let me, meters < 30 else { return }
+        let rangingLimit = finder.cameraAssist ? 60.0 : 30.0
+        guard let me else { return }
         // ponytail: bearing relative to map north (no compass); real UWB gives device-relative direction.
         let az = atan2(f.at.x - me.x, -(f.at.y - me.y))
-        finder.simulate(distance: Float(meters), azimuth: meters > 0.3 ? Float(az) : nil)
+        // Demo reads are deliberately capped so the Finder has a useful first reading right away;
+        // Camera Assistance widens both the displayed range and direction cone.
+        let hasDirection = finder.cameraAssist || meters < 18
+        finder.simulate(distance: Float(min(meters, rangingLimit)),
+                        azimuth: hasDirection && meters > 0.3 ? Float(az) : nil)
     }
 
     private func distance(_ a: CGPoint, _ b: CGPoint?) -> Double {

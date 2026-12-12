@@ -19,6 +19,21 @@ struct MeshTests {
         #expect(f.battery == 0.42 && f.lat == fix.lat)
     }
 
+    @Test func sosPacketRoundTripsWithOptionalLocation() throws {
+        let request = SOSRequest(id: UUID(), from: UUID(), kind: .medical,
+                                 lat: fix.lat, lon: fix.lon, timestamp: fix.timestamp)
+        let packet = try crypto.packet(.sos(request), sender: .random(8))
+        let decoded = try #require(Packet(packet.encoded))
+        guard case let .sos(result) = try #require(crypto.open(decoded)) else {
+            Issue.record("wrong type")
+            return
+        }
+        #expect(result.id == request.id)
+        #expect(result.kind == .medical)
+        #expect(result.lat == fix.lat && result.lon == fix.lon)
+        #expect(result.timestamp == fix.timestamp)
+    }
+
     @Test func strangersCannotReadAndTamperFails() throws {
         let msg = ChatMessage(id: UUID(), from: UUID(), to: nil, preset: .atStage, timestamp: fix.timestamp)
         var p = try crypto.packet(.msg(msg), sender: .random(8))

@@ -5,6 +5,8 @@ struct OnboardingView: View {
     @Environment(ConstellationStore.self) private var store
     @State private var name = ""
     @State private var joining = false
+    @State private var planetBreathing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var nameFocused: Bool
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
@@ -42,17 +44,22 @@ struct OnboardingView: View {
                     VStack(spacing: Nibiru.Space.m) {
                         Button("Creează constelația") { store.createGroup(myName: trimmed) }
                             .buttonStyle(.nibiruPink)
+                            .disabled(trimmed.isEmpty)
+                            .opacity(trimmed.isEmpty ? 0.5 : 1)
                         Button("Intră cu QR", systemImage: "qrcode.viewfinder") { joining = true }
                             .buttonStyle(.nibiruGlass)
                     }
                 }
-                .disabled(trimmed.isEmpty)
-                .opacity(trimmed.isEmpty ? 0.5 : 1)
             }
             .padding(.horizontal, Nibiru.Space.xl)
             .padding(.bottom, Nibiru.Space.xl)
         }
-        .onAppear { if name.isEmpty { name = store.me?.name ?? "" } }
+        .onAppear {
+            if name.isEmpty { name = store.me?.name ?? "" }
+            guard !reduceMotion else { return }
+            planetBreathing = true
+        }
+        .animation(.easeInOut(duration: 4).repeatForever(autoreverses: true), value: planetBreathing)
         .sheet(isPresented: $joining) {
             JoinSheet { info in
                 joining = false
@@ -69,6 +76,8 @@ struct OnboardingView: View {
             .frame(width: 260, height: 260)
             .shadow(color: Nibiru.pink.opacity(0.6), radius: 60)
             .offset(x: 110, y: -230)
+            .scaleEffect(planetBreathing ? 1.045 : 0.97)
+            .opacity(planetBreathing ? 0.92 : 0.76)
             .allowsHitTesting(false)
     }
 }
