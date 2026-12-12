@@ -21,12 +21,19 @@ final class ConstellationStore {
     var pendingProposal: MeetingPoint?
     private(set) var myFix: Fix?
     private(set) var neighborCount = 0
-    private(set) var demoMode = false
+    var demoMode: Bool { demoAnchor != nil }
     private(set) var permissionGuidePending = false
     private(set) var bluetoothPermissionResolved = false
     private(set) var demoAnchor: Date?
     private(set) var simulatedFriends = false
-    private(set) var recap = RecapStats()
+    private var groupRecap = RecapStats()
+    private var demoRecap = RecapStats()
+    private(set) var recap: RecapStats {
+        get { demoMode ? demoRecap : groupRecap }
+        set {
+            if demoMode { demoRecap = newValue } else { groupRecap = newValue }
+        }
+    }
     private(set) var unread = 0
     /// Someone started a UWB search for us.
     var incomingFinder: UUID?
@@ -51,8 +58,12 @@ final class ConstellationStore {
     @ObservationIgnored private var tick = 0
     @ObservationIgnored private var savedGossip = Data()
     @ObservationIgnored private var sim: SimulatedFriends?
+    @ObservationIgnored private var simulatedUnread = 0
+    @ObservationIgnored private var localDemoMessages: Set<UUID> = []
+    @ObservationIgnored private var preDemoFixes: [UUID: Fix] = [:]
     @ObservationIgnored private var demoSyncTimestamp: UInt32 = 0
     @ObservationIgnored private var lastReunionAt: [UUID: Date] = [:]
+    @ObservationIgnored private var inMemorySend: ((Data) -> Void)?
 
     static let staleAfter: TimeInterval = 10 * 60
     static let stretchedLineMeters = 150.0
@@ -70,6 +81,17 @@ final class ConstellationStore {
             startServices()
         }
     }
+
+    #if DEBUG
+    /// Two test stores can exchange encrypted packets without touching the phone's group or radio.
+    init(inMemory group: GroupInfo, me: Me, send: @escaping (Data) -> Void = { _ in }) {
+        self.group = group
+        self.me = me
+        inMemorySend = send
+        crypto = GroupCrypto(keyData: group.key)
+        rotateEphemeral()
+    }
+    #endif
 
     // MARK: - Derived
 
@@ -120,7 +142,7 @@ final class ConstellationStore {
     }
 
     func leaveGroup() {
-        if simulatedFriends { toggleSimulatedFriends() }
+        stopSimulatedFriends()
         ticker?.invalidate()
         ticker = nil
         liveActivity.end()
@@ -129,10 +151,11 @@ final class ConstellationStore {
         location.onFix = nil
         location.stop()
 
-        group = nil; members = [:]; messages = []; meetingPoint = nil; rsvps = [:]; pendingProposal = nil; recap = RecapStats()
+        group = nil; members = [:]; messages = []; meetingPoint = nil; rsvps = [:]; pendingProposal = nil
+        groupRecap = RecapStats(); demoRecap = RecapStats()
         sosRequests = []; delivered = [:]; unread = 0; incomingFinder = nil
         myFix = nil; gpsFix = nil; neighborCount = 0; bluetoothPermissionResolved = false
-        demoMode = false; demoAnchor = nil; simulatedFriends = false; demoSyncTimestamp = 0
+        demoAnchor = nil; preDemoFixes = [:]; demoSyncTimestamp = 0
         crypto = nil; gossip = Gossip(); latestLocPacket = [:]; ephToMember = [:]
         lastTokenPacket = nil; latestTokenTS = [:]; lastPublish = nil; lastReunionAt = [:]
         ephemeral = (0, Data())
@@ -144,10 +167,7 @@ final class ConstellationStore {
     func send(_ preset: Preset, to: UUID? = nil) {
         guard let me else { return }
         let msg = ChatMessage(id: UUID(), from: me.id, to: to, preset: preset, timestamp: Self.wholeSecond(.now))
-        messages.append(msg)
-        originate(.msg(msg))
-        sim?.react(to: msg)
-        save()
+        send(msg)
     }
 
     func send(text: String, to: UUID? = nil) {
@@ -156,8 +176,17 @@ final class ConstellationStore {
         guard !trimmed.isEmpty else { return }
         let msg = ChatMessage(id: UUID(), from: me.id, to: to, preset: .custom,
                               customText: trimmed, timestamp: Self.wholeSecond(.now))
+        send(msg)
+    }
+
+    private func send(_ msg: ChatMessage) {
         messages.append(msg)
-        originate(.msg(msg))
+        let soloDemo = simulatedFriends && SimulatedFriends.ids.isSuperset(of: members.keys)
+        if msg.involvesSimulation || (soloDemo && msg.to == nil) {
+            localDemoMessages.insert(msg.id)
+        } else {
+            originate(.msg(msg))
+        }
         sim?.react(to: msg)
         save()
     }
@@ -195,42 +224,54 @@ final class ConstellationStore {
         guard let me, let p = meetingPoint else { return }
         rsvps[me.id] = going
         pendingProposal = nil
-        originate(.rsvp(point: p.timestamp, by: me.id, going: going))
+        if !SimulatedFriends.ids.contains(p.setBy) {
+            originate(.rsvp(point: p.timestamp, by: me.id, going: going))
+        }
     }
 
     func toggleDemo() {
-        demoMode.toggle()
-        demoAnchor = demoMode ? .now : nil
-        demoSyncTimestamp = UInt32(clamping: Int(Date.now.timeIntervalSince1970))
-        if demoMode, myFix.map(SiteMap.contains) != true { setDemoPosition(SiteMap.demoStart.latitude, SiteMap.demoStart.longitude) }
-        if !demoMode, let gpsFix { myFix = gpsFix }
-        if !demoMode, simulatedFriends { toggleSimulatedFriends() }
-        _ = originate(.demoSchedule(anchor: demoAnchor))
-        save()
-        syncLiveActivity(force: true)
+        let anchor = demoMode ? nil : Self.wholeSecond(.now)
+        guard let packet = originate(.demoSchedule(anchor: anchor)) else { return }
+        applyDemoSchedule(anchor, packet: packet)
     }
 
-    private func applyDemoSchedule(_ anchor: Date?, timestamp: UInt32) {
-        guard timestamp >= demoSyncTimestamp else { return }
-        demoSyncTimestamp = timestamp
-        demoMode = anchor != nil
-        demoAnchor = anchor
-        if demoMode, myFix.map(SiteMap.contains) != true {
-            myFix = Fix(lat: SiteMap.demoStart.latitude, lon: SiteMap.demoStart.longitude,
-                        accuracy: 5, timestamp: .now, battery: LocationService.battery)
-            publishLocation(force: true)
-        } else if !demoMode, let gpsFix {
-            myFix = gpsFix
+    private func applyDemoSchedule(_ anchor: Date?, packet: Packet) {
+        guard packet.timestamp >= demoSyncTimestamp else { gossip.drop(packet.id); return }
+        demoSyncTimestamp = packet.timestamp
+        // A reconnect must play only the current schedule, never a sequence of old rehearsals.
+        for old in gossip.held.values where old.type == .demo && old.id != packet.id && crypto?.owns(old) == true {
+            gossip.drop(old.id)
         }
-        if !demoMode, simulatedFriends { toggleSimulatedFriends() }
+        if anchor != nil && !demoMode {
+            preDemoFixes = members.compactMapValues(\.fix)
+            demoRecap = RecapStats()
+            demoAnchor = anchor
+            // The creator is always color zero. Start the guest about 120 m away.
+            let start = me?.colorIndex == 0 ? SiteMap.demoStart : SiteMap.coordinate(CGPoint(x: 2820, y: 1230))
+            setDemoPosition(start.latitude, start.longitude)
+        } else if anchor == nil && demoMode {
+            stopSimulatedFriends()
+            members = members.mapValues(groupMember)
+            preDemoFixes = [:]
+            demoAnchor = nil
+            for old in latestLocPacket.values { gossip.drop(old.id) }
+            latestLocPacket = [:]
+            lastPublish = nil
+            myFix = gpsFix
+            publishLocation(force: true)
+        } else {
+            demoAnchor = anchor
+        }
+        saveGossip()
         save()
         syncLiveActivity(force: true)
     }
 
     /// Demo mode: tap on the map moves "me". Coordinates are fictive, transport stays real BLE.
     func setDemoPosition(_ lat: Double, _ lon: Double) {
-        guard demoMode else { return }
-        myFix = Fix(lat: lat, lon: lon, accuracy: 5, timestamp: .now, battery: LocationService.battery)
+        let fix = Fix(lat: lat, lon: lon, accuracy: 5, timestamp: .now, battery: LocationService.battery)
+        guard demoMode, SiteMap.contains(fix) else { return }
+        myFix = fix
         publishLocation(force: true)
     }
 
@@ -261,25 +302,48 @@ final class ConstellationStore {
 
     /// Demo fallback (SPEC §8.5 level 2): fictive friends over the real packet pipeline.
     func toggleSimulatedFriends() {
-        if let sim {
-            sim.stop()
-            self.sim = nil
-            simulatedFriends = false
-            for id in SimulatedFriends.ids { members[id] = nil; latestLocPacket[id] = nil }
-            messages.removeAll { SimulatedFriends.ids.contains($0.from) }
+        if simulatedFriends {
+            stopSimulatedFriends()
             save()
+            syncLiveActivity(force: true)
             return
         }
         guard let crypto else { return }
         if !demoMode { toggleDemo() }
         simulatedFriends = true
         sim = SimulatedFriends(crypto: crypto, finder: finder,
-                               inject: { [weak self] data in self?.receive(data) },
+                               inject: { [weak self] data in self?.receiveSimulated(data) },
                                rssi: { [weak self] eph, rssi in self?.updateRSSI(eph: eph, rssi: rssi) },
                                myPoint: { [weak self] in self?.myFix.flatMap { SiteMap.contains($0) ? SiteMap.point($0) : nil } })
+        syncLiveActivity(force: true)
     }
 
-    func markMessagesRead() { unread = 0 }
+    private func stopSimulatedFriends() {
+        guard let sim else { return }
+        if finder.isSimulated { stopFinding() }
+        sim.stop()
+        self.sim = nil
+        simulatedFriends = false
+        let ids = SimulatedFriends.ids
+        for id in ids {
+            members[id] = nil
+            lastReunionAt[id] = nil
+            rsvps[id] = nil
+        }
+        ephToMember = ephToMember.filter { !ids.contains($0.value) }
+        if let point = meetingPoint, ids.contains(point.setBy) {
+            meetingPoint = nil
+            pendingProposal = nil
+            rsvps = [:]
+        }
+        messages.removeAll { $0.involvesSimulation || localDemoMessages.contains($0.id) }
+        localDemoMessages.removeAll()
+        delivered = delivered.mapValues { $0.subtracting(ids) }.filter { !$0.value.isEmpty }
+        unread -= simulatedUnread
+        simulatedUnread = 0
+    }
+
+    func markMessagesRead() { unread = 0; simulatedUnread = 0 }
 
     func sentStatus(_ m: ChatMessage) -> String {
         let acks = delivered[m.id]?.count ?? 0
@@ -296,6 +360,10 @@ final class ConstellationStore {
         if let data = try? Data(contentsOf: Self.gossipURL) {
             gossip.restore(data)
             savedGossip = data
+            // Older builds stored scripted packets in the Bluetooth outbox.
+            for packet in gossip.held.values where crypto?.open(packet)?.involvesSimulation == true {
+                gossip.drop(packet.id)
+            }
         } else {
             savedGossip = Data()
         }
@@ -402,7 +470,7 @@ final class ConstellationStore {
     private func originate(_ payload: Payload) -> Packet? {
         guard let crypto, let p = try? crypto.packet(payload, sender: ephemeral.id) else { return nil }
         gossip.originate(p)
-        mesh.broadcast(p.encoded)
+        if let inMemorySend { inMemorySend(p.encoded) } else { mesh.broadcast(p.encoded) }
         return p
     }
 
@@ -411,12 +479,21 @@ final class ConstellationStore {
         for p in gossip.outbox().reversed() { mesh.send(p.encoded, to: link, essential: gossip.isPriority(p.id)) }
     }
 
-    private func receive(_ data: Data) {
+    func receive(_ data: Data) {
         guard let p = Packet(data) else { return }
         let priority = p.type == .sos || (crypto?.owns(p) ?? false)
         guard case let .new(relay) = gossip.receive(p, priority: priority) else { return }
+        let payload = crypto?.open(p)
+        if payload?.involvesSimulation == true { gossip.drop(p.id); return }
         if let relay { self.relay(relay, priority: priority) }
-        guard let payload = crypto?.open(p) else { return }
+        guard let payload else { return }
+        handle(payload, packet: p)
+    }
+
+    /// Scripted traffic uses the same codec and UI, but never enters the BLE relay queue.
+    func receiveSimulated(_ data: Data) {
+        guard simulatedFriends, let p = Packet(data), let payload = crypto?.open(p),
+              payload.involvesSimulation else { return }
         handle(payload, packet: p)
     }
 
@@ -436,12 +513,15 @@ final class ConstellationStore {
         switch payload {
         case let .loc(id, name, color, fix):
             guard id != me.id else { return }
-            if p.hops == 0 { ephToMember[p.sender] = id }
-            if let prev = latestLocPacket[id], prev.ts >= p.timestamp {
-                gossip.drop(p.id)                         // older than what we hold
-            } else {
-                if let prev = latestLocPacket[id] { gossip.drop(prev.id) }
-                latestLocPacket[id] = (p.id, p.timestamp)
+            let simulated = SimulatedFriends.ids.contains(id)
+            if p.hops == 0 || simulated { ephToMember[p.sender] = id }
+            if !simulated {
+                if let prev = latestLocPacket[id], prev.ts >= p.timestamp {
+                    gossip.drop(p.id)
+                } else {
+                    if let prev = latestLocPacket[id] { gossip.drop(prev.id) }
+                    latestLocPacket[id] = (p.id, p.timestamp)
+                }
             }
             var m = members[id] ?? Member(id: id, name: name, colorIndex: Int(color))
             guard members[id] != nil || members.count < GroupInfo.maxStars - 1 else { return }
@@ -453,7 +533,7 @@ final class ConstellationStore {
             }
             members[id] = m
             updateRecapLines()
-            save()
+            if !simulated { save() }
 
         case let .msg(msg):
             guard msg.from != me.id, msg.to == nil || msg.to == me.id,
@@ -464,7 +544,11 @@ final class ConstellationStore {
             messages.sort { $0.timestamp < $1.timestamp }
             unread += 1
             recap.offlineMessages += 1
-            originate(.ack(messageId: msg.id, by: me.id))
+            if msg.involvesSimulation {
+                simulatedUnread += 1
+            } else {
+                originate(.ack(messageId: msg.id, by: me.id))
+            }
             notify(title: name(of: msg.from), body: "„\(msg.displayText)”")
             save()
 
@@ -473,7 +557,10 @@ final class ConstellationStore {
             delivered[mid, default: []].insert(by)
 
         case let .meet(point):
-            guard point.timestamp > (meetingPoint?.timestamp ?? .distantPast) else { return }
+            // Never replace a real pin with the automatic Ferris wheel invitation.
+            if let current = meetingPoint, !SimulatedFriends.ids.contains(current.setBy) {
+                guard !payload.involvesSimulation, point.timestamp > current.timestamp else { return }
+            }
             meetingPoint = point
             rsvps = [point.setBy: true]
             if point.setBy != me.id {
@@ -505,7 +592,7 @@ final class ConstellationStore {
             notify(title: "Cerere pentru personal", body: request.kind.title)
 
         case let .demoSchedule(anchor):
-            applyDemoSchedule(anchor, timestamp: p.timestamp)
+            applyDemoSchedule(anchor, packet: p)
 
         case let .rsvp(point, by, going):
             guard point == meetingPoint?.timestamp, by != me.id else { return }
@@ -568,14 +655,17 @@ final class ConstellationStore {
     }
 
     private func updateRecapLines() {
-        let longest = members.values.compactMap { distance(to: $0) }.max() ?? 0
+        let longest = members.values.compactMap { member -> Double? in
+            if demoMode, member.fix.map(SiteMap.contains) != true { return nil }
+            return distance(to: member)
+        }.max() ?? 0
         recap.longestLineMeters = max(recap.longestLineMeters, longest)
     }
 
     // MARK: - Live Activity
 
     func syncLiveActivity(force: Bool) {
-        guard let group, let set = nextSet else { return }
+        guard inMemorySend == nil, let group, let set = nextSet else { return }
         let n = nearestMember
         let state = ConstellationActivityAttributes.ContentState(
             nextSetArtist: set.artist, nextSetStage: "\(set.stage) • \(set.festival)",
@@ -593,6 +683,7 @@ final class ConstellationStore {
     // MARK: - Notifications
 
     private func notify(title: String, body: String) {
+        guard inMemorySend == nil else { return }
         let c = UNMutableNotificationContent()
         c.title = title; c.body = body; c.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
@@ -612,9 +703,21 @@ final class ConstellationStore {
 
     private static let fileURL = URL.documentsDirectory.appending(path: "constellation.json")
 
+    /// Keep a real friend's last GPS position across rehearsals, including an app restart.
+    private func groupMember(_ member: Member) -> Member {
+        guard demoMode else { return member }
+        var restored = member
+        restored.fix = preDemoFixes[member.id]
+        return restored
+    }
+
     private func save() {
-        let s = Saved(me: me, group: group, members: Array(members.values), messages: messages,
-                      meetingPoint: meetingPoint, recap: recap, savedAt: .now)
+        guard inMemorySend == nil else { return }
+        let realMembers = members.values.filter { !SimulatedFriends.ids.contains($0.id) }.map(groupMember)
+        let s = Saved(me: me, group: group, members: realMembers,
+                      messages: messages.filter { !$0.involvesSimulation && !localDemoMessages.contains($0.id) },
+                      meetingPoint: meetingPoint.flatMap { SimulatedFriends.ids.contains($0.setBy) ? nil : $0 },
+                      recap: groupRecap, savedAt: .now)
         try? JSONEncoder().encode(s).write(to: Self.fileURL, options: .atomic)
     }
 
@@ -624,7 +727,15 @@ final class ConstellationStore {
     private static let gossipURL = URL.documentsDirectory.appending(path: "gossip.bin")
 
     private func saveGossip(force: Bool = false) {
-        let data = gossip.archive()
+        guard inMemorySend == nil else { return }
+        var persisted = gossip
+        if demoMode {
+            // Demo mode is transient. A relaunch must not advertise yesterday's start or positions.
+            for p in gossip.held.values where (p.type == .demo || p.type == .loc) && crypto?.owns(p) == true {
+                persisted.drop(p.id)
+            }
+        }
+        let data = persisted.archive()
         guard force || data != savedGossip else { return }
         do {
             try data.write(to: Self.gossipURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -640,12 +751,30 @@ final class ConstellationStore {
         guard Date.now.timeIntervalSince(s.savedAt) < 86400 else { return }
         group = s.group
         members = Dictionary(uniqueKeysWithValues: s.members.filter { !SimulatedFriends.ids.contains($0.id) }.map { var m = $0; m.proximity = .outOfRange; m.rssi = nil; return (m.id, m) })
-        messages = s.messages.filter { !SimulatedFriends.ids.contains($0.from) }
-        meetingPoint = s.meetingPoint
-        recap = s.recap
+        messages = s.messages.filter { !$0.involvesSimulation }
+        meetingPoint = s.meetingPoint.flatMap { SimulatedFriends.ids.contains($0.setBy) ? nil : $0 }
+        groupRecap = s.recap
     }
 
     private static func wholeSecond(_ d: Date) -> Date { Date(timeIntervalSince1970: d.timeIntervalSince1970.rounded(.down)) }
+}
+
+private extension ChatMessage {
+    @MainActor var involvesSimulation: Bool {
+        SimulatedFriends.ids.contains(from) || to.map(SimulatedFriends.ids.contains) == true
+    }
+}
+
+private extension Payload {
+    @MainActor var involvesSimulation: Bool {
+        switch self {
+        case .loc(let id, _, _, _), .ack(_, let id), .rsvp(_, let id, _):
+            SimulatedFriends.ids.contains(id)
+        case .msg(let message): message.involvesSimulation
+        case .meet(let point): SimulatedFriends.ids.contains(point.setBy)
+        default: false
+        }
+    }
 }
 
 /// Shows local notifications as banners even while the app is open.
