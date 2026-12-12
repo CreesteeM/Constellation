@@ -85,6 +85,18 @@ Alege schema **Constellation**, selectează un iPhone sau simulator și porneșt
 
 La prima intrare cu QR, aplicația cere accesul la cameră și deschide scanerul după ce apeși „Permite”. După crearea sau alăturarea unei constelații, ghidul cere pe rând Bluetooth, locația și notificările; apasă „Gata” după ultimul prompt pentru a încheia configurarea. Ghidul nu se repetă la ieșirea și reintrarea în constelație. Dacă accesul la cameră a fost refuzat anterior, iOS nu afișează din nou promptul; activează-l din Configurări → Constellation → Cameră. În simulator camera nu este disponibilă, dar poți lipi codul QR manual.
 
+### Capturi din aplicație
+
+Ecrane din buildul iOS actual, capturate pe simulator. Prietenii, mesajele și punctele de întâlnire din capturi sunt date fictive de demo.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/map-demo.png" width="230" alt="Harta constelației și punctul de întâlnire de demo"><br><b>Hartă și punct de întâlnire</b></td>
+    <td align="center"><img src="docs/screenshots/friends.png" width="230" alt="Lista prietenilor și distanțele de demo"><br><b>Prieteni și locații</b></td>
+    <td align="center"><img src="docs/screenshots/messages.png" width="230" alt="Mesaje și răspunsuri rapide"><br><b>Mesaje prin mesh</b></td>
+  </tr>
+</table>
+
 ### Dashboard
 
 Deschis direct în browser, dashboard-ul folosește date de aglomerație și cereri SOS fictive:
