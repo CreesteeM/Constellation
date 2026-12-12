@@ -83,6 +83,8 @@ open Constellation.xcodeproj
 
 Alege schema **Constellation**, selectează un iPhone sau simulator și pornește aplicația. Creează o constelație pe un telefon și alătură al doilea telefon scanând codul QR. Pentru BLE și Nearby Interaction folosește dispozitive fizice; activează Bluetooth și acordă permisiunea de localizare când ți se cere. Funcția Nearby Interaction este disponibilă doar pe dispozitive compatibile.
 
+La prima intrare cu QR, aplicația cere accesul la cameră și deschide scanerul după ce apeși „Permite”. După crearea sau alăturarea unei constelații, ghidul cere pe rând Bluetooth, locația și notificările; apasă „Gata” după ultimul prompt pentru a încheia configurarea. Ghidul nu se repetă la ieșirea și reintrarea în constelație. Dacă accesul la cameră a fost refuzat anterior, iOS nu afișează din nou promptul; activează-l din Configurări → Constellation → Cameră. În simulator camera nu este disponibilă, dar poți lipi codul QR manual.
+
 ### Dashboard
 
 Deschis direct în browser, dashboard-ul folosește date de aglomerație și cereri SOS fictive:
