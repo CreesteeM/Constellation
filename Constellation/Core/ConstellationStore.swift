@@ -41,6 +41,10 @@ final class ConstellationStore {
     @ObservationIgnored private var ephemeral: (hour: UInt32, id: Data) = (0, Data())
     @ObservationIgnored private var ephToMember: [Data: UUID] = [:]
     @ObservationIgnored private var latestLocPacket: [UUID: (id: Data, ts: UInt32)] = [:]
+    /// Our last `niTok` packet: superseded tokens leave the outbox so reconnects never replay a dead session.
+    @ObservationIgnored private var lastTokenPacket: Data?
+    /// Newest `niTok` packet time per sender.
+    @ObservationIgnored private var latestTokenTS: [UUID: UInt32] = [:]
     @ObservationIgnored private var lastPublish: (at: Date, fix: Fix)?
     @ObservationIgnored private var gpsFix: Fix?
     @ObservationIgnored private var ticker: Timer?
@@ -224,6 +228,13 @@ final class ConstellationStore {
         if let sim, sim.contains(member) { sim.approach(member) } else { finder.start(with: member) }
     }
 
+    /// Manual retry from the Finder: fresh UWB tokens, plus a direct message so the friend gets a notification.
+    func resendFindRequest(_ member: UUID) {
+        stopFinding()
+        startFinding(member)
+        send(text: "Te caut — deschide Constellation ca să ne găsim", to: member)
+    }
+
     func stopFinding() {
         sim?.stopApproach()
         finder.stop()
@@ -289,8 +300,9 @@ final class ConstellationStore {
         // Location and notification prompts are requested by the onboarding guide, one at a time.
 
         finder.sendToken = { [weak self] to, token in
-            guard let me = self?.me else { return }
-            self?.originate(.niTok(from: me.id, to: to, token: token))
+            guard let self, let me else { return }
+            if let old = lastTokenPacket { gossip.drop(old) }
+            lastTokenPacket = originate(.niTok(from: me.id, to: to, token: token))?.id
         }
 
         ticker?.invalidate()
@@ -323,6 +335,7 @@ final class ConstellationStore {
     private func onTick() {
         tick += 1
         rotateEphemeral()
+        finder.tick()
         publishLocation(force: false)
         // BLE proximity decays when a neighbour stops answering.
         for (id, m) in members where m.proximity != .outOfRange {
@@ -436,7 +449,7 @@ final class ConstellationStore {
             unread += 1
             recap.offlineMessages += 1
             originate(.ack(messageId: msg.id, by: me.id))
-            notify(title: name(of: msg.from), body: "„\(msg.preset.text)”")
+            notify(title: name(of: msg.from), body: "„\(msg.displayText)”")
             save()
 
         case let .ack(mid, by):
@@ -456,10 +469,15 @@ final class ConstellationStore {
             syncLiveActivity(force: true)
 
         case let .niTok(from, to, token):
-            guard to == me.id else { return }
-            if finder.peer != from { incomingFinder = from }
+            // Relays can deliver an old token after a newer one: never run against a dead session.
+            guard to == me.id, p.timestamp >= latestTokenTS[from, default: 0] else { return }
+            latestTokenTS[from] = p.timestamp
+            // Notify once per search, not on every resend.
+            if finder.peer != from, incomingFinder != from {
+                incomingFinder = from
+                notify(title: name(of: from), body: "\(name(of: from)) te caută — deschide ca să vă găsiți")
+            }
             finder.receive(token: token, from: from)
-            if incomingFinder == from { notify(title: name(of: from), body: "\(name(of: from)) te caută — deschide ca să vă găsiți") }
 
         case let .sos(request):
             guard !sosRequests.contains(where: { $0.id == request.id }) else { return }

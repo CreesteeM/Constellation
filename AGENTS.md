@@ -10,3 +10,4 @@
 8. Commit-uri mici, pe branch-ul tău (`agent/<litera>-<modul>`). Integrează lead-ul.
 9. Marchează în `AI_USAGE.md` ce ai generat (o linie per modul).
 10. Test înainte de commit: `xcodebuild -scheme Constellation -destination 'platform=iOS Simulator,name=iPhone 17' test`.
+11. După schimbări de interfață, construiește, rulează aplicația pe simulatorul iPhone 17 și verifică ecranul modificat în aplicație. Pentru funcțiile BLE, verifică și pe două iPhone-uri fizice.

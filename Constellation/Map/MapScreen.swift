@@ -513,28 +513,101 @@ struct MapScreen: View {
     }
 
     private var pinBar: some View {
-        VStack(spacing: Nibiru.Space.m) {
-            NibiruCaption(text: "Atinge harta unde vrei să vă întâlniți")
-            ScrollView(.horizontal, showsIndicators: false) {
-                GlassEffectContainer(spacing: 6) {
-                    HStack(spacing: 6) {
-                        ForEach(SiteMap.meetingLabels, id: \.self) { l in
-                            GlassChip(title: l, selected: l == pinLabel) { pinLabel = l }
+        VStack(alignment: .leading, spacing: Nibiru.Space.m) {
+            HStack(alignment: .top, spacing: Nibiru.Space.m) {
+                VStack(alignment: .leading, spacing: 4) {
+                    NibiruCaption(text: "Punct de întâlnire")
+                    Text("Unde ne vedem?")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Nibiru.text)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    pinSitePoint = nil
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Nibiru.text)
+                        .frame(width: 34, height: 34)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Închide")
+            }
+
+            Text("Atinge harta, apoi alege o sugestie")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Nibiru.textMuted)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: Nibiru.Space.m) {
+                    ForEach(MeetingSuggestionCategory.all) { category in
+                        VStack(alignment: .leading, spacing: Nibiru.Space.s) {
+                            HStack(spacing: 8) {
+                                NibiruSuggestionIcon(symbol: category.symbol, size: 25)
+                                Text(category.title)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(Nibiru.text.opacity(0.9))
+                            }
+
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 8)], spacing: 8) {
+                                ForEach(category.labels, id: \.self) { label in
+                                    Button {
+                                        withAnimation(.snappy(duration: 0.2)) { pinLabel = label }
+                                    } label: {
+                                        HStack(spacing: 7) {
+                                            NibiruSuggestionIcon(symbol: MeetingSuggestionCategory.symbol(for: label), size: 28)
+                                            Text(label)
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                        .foregroundStyle(Nibiru.text)
+                                        .padding(.horizontal, 11)
+                                        .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                                        .glassEffect(
+                                            label == pinLabel
+                                                ? .regular.tint(Nibiru.pink.opacity(0.38)).interactive()
+                                                : .regular.interactive(),
+                                            in: .rect(cornerRadius: 16)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(label == pinLabel ? .isSelected : [])
+                                }
+                            }
                         }
                     }
                 }
+                .padding(.vertical, 2)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                GlassEffectContainer(spacing: 6) {
-                    HStack(spacing: 6) {
-                        ForEach([0, 15, 30, 60], id: \.self) { m in
-                            GlassChip(title: m == 0 ? "Acum" : m < 60 ? "în \(m) min" : "într-o oră",
-                                      selected: m == pinInMinutes) { pinInMinutes = m }
-                                .fixedSize()
+
+            VStack(alignment: .leading, spacing: Nibiru.Space.s) {
+                Text("⏰  Când?")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Nibiru.text.opacity(0.9))
+                HStack(spacing: 8) {
+                    ForEach([0, 15, 30, 60], id: \.self) { m in
+                        let title = m == 0 ? "Acum" : m < 60 ? "în \(m) min" : "1 oră"
+                        Button { pinInMinutes = m } label: {
+                            Text(title)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Nibiru.text)
+                                .frame(maxWidth: .infinity, minHeight: 38)
+                                .glassEffect(
+                                    m == pinInMinutes
+                                        ? .regular.tint(Nibiru.pink.opacity(0.38)).interactive()
+                                        : .regular.interactive(),
+                                    in: .capsule
+                                )
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
+
             HStack(spacing: Nibiru.Space.m) {
                 Button("Renunță") {
                     pinSitePoint = nil
@@ -552,8 +625,83 @@ struct MapScreen: View {
             }
         }
         .padding(Nibiru.Space.l)
-        .background(Nibiru.card.opacity(0.92), in: .rect(cornerRadius: Nibiru.Radius.lg))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: min(viewSize.height * 0.54, 500))
+        .glassEffect(.regular, in: .rect(cornerRadius: Nibiru.Radius.lg))
         .padding(.horizontal, Nibiru.Space.l)
+    }
+}
+
+private struct MeetingSuggestionCategory: Identifiable {
+    let title: String
+    let symbol: String
+    let labels: [String]
+    var id: String { title }
+
+    static let all = [
+        MeetingSuggestionCategory(title: "Locuri", symbol: "mappin.and.ellipse", labels: [
+            "La intrare", "La roata mare", "La bar", "Aici"
+        ]),
+        MeetingSuggestionCategory(title: "Pauză și gustări", symbol: "cup.and.saucer.fill", labels: [
+            "Un shot", "Mai multe shoturi", "Luăm apă", "Luăm ceva de mâncare",
+            "Pauză 10 minute", "Ne retragem într-un loc mai liniștit"
+        ]),
+        MeetingSuggestionCategory(title: "Muzică", symbol: "music.mic", labels: [
+            "Concert KISS FM", "Ne vedem la scenă", "Dansăm la concert"
+        ]),
+        MeetingSuggestionCategory(title: "Plecare", symbol: "figure.walk", labels: [
+            "Plecăm spre ieșire"
+        ])
+    ]
+
+    static func symbol(for label: String) -> String {
+        switch label {
+        case "La intrare": "door.left.hand.open"
+        case "La roata mare": "ferris.wheel"
+        case "La bar": "cup.and.saucer.fill"
+        case "Aici": "mappin.and.ellipse"
+        case "Un shot", "Mai multe shoturi": "wineglass.fill"
+        case "Luăm apă": "drop.fill"
+        case "Luăm ceva de mâncare": "fork.knife"
+        case "Pauză 10 minute": "pause.fill"
+        case "Ne retragem într-un loc mai liniștit": "moon.stars.fill"
+        case "Concert KISS FM": "music.mic"
+        case "Ne vedem la scenă": "sparkles"
+        case "Dansăm la concert": "figure.dance"
+        case "Plecăm spre ieșire": "figure.walk"
+        default: "star.fill"
+        }
+    }
+}
+
+/// A small, custom NIBIRU-style badge used in place of system emoji.
+private struct NibiruSuggestionIcon: View {
+    let symbol: String
+    var size: CGFloat = 30
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.32)
+                .fill(LinearGradient(
+                    colors: [Nibiru.pink.opacity(0.28), Nibiru.purple.opacity(0.22), Nibiru.card.opacity(0.85)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ))
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.46, weight: .semibold))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(Nibiru.pink)
+            Image(systemName: "sparkle")
+                .font(.system(size: size * 0.22, weight: .bold))
+                .foregroundStyle(.white.opacity(0.9))
+                .offset(x: size * 0.31, y: -size * 0.3)
+        }
+        .frame(width: size, height: size)
+        .overlay {
+            RoundedRectangle(cornerRadius: size * 0.32)
+                .strokeBorder(Nibiru.pink.opacity(0.3), lineWidth: 0.7)
+        }
+        .accessibilityHidden(true)
     }
 }
 

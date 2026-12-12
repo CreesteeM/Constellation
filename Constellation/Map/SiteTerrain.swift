@@ -10,32 +10,32 @@ enum SiteTerrain {
         drawSurroundings(in: &ctx)
         let bounds = Path(CGRect(x: 0, y: 0, width: 3840, height: 2016))
         let layeredFill = FillStyle(eoFill: true)
-        // Use the surrounding land tone here too; the venue artwork should not sit inside a dark tile.
-        ctx.fill(bounds, with: .color(Color(hex: 0x1D3A27)))
-        ctx.fill(SiteTerrainData.pathPath, with: .color(Color(hex: 0x4E483F)))
-        ctx.fill(SiteTerrainData.greenPath, with: .color(Color(hex: 0x1D3A27)), style: layeredFill)
-        // OSM beach, so it meets the OSM shoreline drawn below instead of the illustration's offset one.
-        fill(SiteContextData.sand, color: Color(hex: 0x3A3226), in: &ctx)
-        ctx.fill(SiteTerrainData.asphaltPath, with: .color(Color(hex: 0x22262E)), style: layeredFill)
-        ctx.fill(SiteTerrainData.markingsPath, with: .color(Color(hex: 0x4A505C)), style: layeredFill)
-        ctx.fill(SiteTerrainData.treeBasePath, with: .color(Color(hex: 0x2A5A38)), style: layeredFill)
-        ctx.fill(SiteTerrainData.treeHighlightPath, with: .color(Color(hex: 0x3F7A4E)), style: layeredFill)
-        ctx.fill(SiteTerrainData.roofPath, with: .color(Color(hex: 0x2B2233)), style: layeredFill)
-        ctx.fill(SiteTerrainData.violetPath, with: .color(Color(hex: 0x7B3FA0).opacity(0.7)), style: layeredFill)
-        ctx.fill(SiteTerrainData.pinkPath, with: .color(Color(hex: 0xFF7AC8).opacity(0.55)), style: layeredFill)
-        ctx.fill(SiteTerrainData.waterPath, with: .color(Color(hex: 0x102B3B)), style: layeredFill)
+        // Night palette: black-plum ground, violet districts and NIBIRU pink highlights.
+        ctx.fill(bounds, with: .color(Color(hex: 0x100A18)))
+        ctx.fill(SiteTerrainData.pathPath, with: .color(Color(hex: 0x30213A)))
+        ctx.fill(SiteTerrainData.greenPath, with: .color(Color(hex: 0x171020)), style: layeredFill)
+        // Beach uses muted plum so its shape stays readable without introducing a brown block.
+        fill(SiteContextData.sand, color: Color(hex: 0x25172E), in: &ctx)
+        ctx.fill(SiteTerrainData.asphaltPath, with: .color(Color(hex: 0x17121F)), style: layeredFill)
+        ctx.fill(SiteTerrainData.markingsPath, with: .color(Color(hex: 0x493653)), style: layeredFill)
+        ctx.fill(SiteTerrainData.treeBasePath, with: .color(Color(hex: 0x21142D)), style: layeredFill)
+        ctx.fill(SiteTerrainData.treeHighlightPath, with: .color(Color(hex: 0x382148)), style: layeredFill)
+        ctx.fill(SiteTerrainData.roofPath, with: .color(Color(hex: 0x251831)), style: layeredFill)
+        ctx.fill(SiteTerrainData.violetPath, with: .color(Color(hex: 0x9B62C3).opacity(0.66)), style: layeredFill)
+        ctx.fill(SiteTerrainData.pinkPath, with: .color(Color(hex: 0xE75AA8).opacity(0.58)), style: layeredFill)
+        ctx.fill(SiteTerrainData.waterPath, with: .color(Color(hex: 0x0B0914)), style: layeredFill)
         // Use the same OSM shoreline over both the site illustration and its surroundings.
         // This hides the illustration's separately traced sea edge, which otherwise creates
         // a visible seam where the two maps disagree by a few pixels.
         drawCoastalWater(in: &ctx)
-        ctx.stroke(SiteTerrainData.treeHighlightPath, with: .color(Color(hex: 0x5C986A).opacity(0.75)), lineWidth: 1.0)
+        ctx.stroke(SiteTerrainData.treeHighlightPath, with: .color(Color(hex: 0x76508F).opacity(0.72)), lineWidth: 1.0)
         if k >= 0.25 {
-            ctx.stroke(SiteTerrainData.railGuidePath, with: .color(Color(hex: 0xA8A9A3)), lineWidth: 2.0)
-            ctx.stroke(SiteTerrainData.pathPath, with: .color(Color(hex: 0xD6C7AB).opacity(0.35)), lineWidth: 1 / max(k, 0.001))
+            ctx.stroke(SiteTerrainData.railGuidePath, with: .color(Color(hex: 0x9D8AAE)), lineWidth: 2.0)
+            ctx.stroke(SiteTerrainData.pathPath, with: .color(Color(hex: 0xC2A4D7).opacity(0.34)), lineWidth: 1 / max(k, 0.001))
         }
         drawPlanets(in: &ctx)
         drawEdgeBlend(in: &ctx)
-        // The green edge fade must not tint the sea: repaint it so the water reads as one surface past the map edge.
+        // The edge fade must not tint the sea: repaint it so the water reads as one surface past the map edge.
         drawCoastalWater(in: &ctx)
         drawLabels(in: &ctx, inverseScale: 1 / max(k, 0.001))
         _ = size
@@ -45,32 +45,32 @@ enum SiteTerrain {
     /// The venue itself is painted afterward, keeping its illustrated detail above context.
     private static func drawSurroundings(in ctx: inout GraphicsContext) {
         let backdrop = Path(CGRect(x: -12_000, y: -12_000, width: 28_000, height: 28_000))
-        // Continue the same green ground used by the illustrated festival map beyond its bounds.
-        ctx.fill(backdrop, with: .color(Color(hex: 0x1D3A27)))
+        // Continue the same dark plum ground used by the illustrated festival map beyond its bounds.
+        ctx.fill(backdrop, with: .color(Color(hex: 0x100A18)))
 
-        fill(SiteContextData.green, color: Color(hex: 0x2A5A38).opacity(0.72), in: &ctx)
-        fill(SiteContextData.sand, color: Color(hex: 0x3A3226), in: &ctx)
-        fill(SiteContextData.water, color: Color(hex: 0x102B3B), in: &ctx)
+        fill(SiteContextData.green, color: Color(hex: 0x21142D).opacity(0.9), in: &ctx)
+        fill(SiteContextData.sand, color: Color(hex: 0x25172E), in: &ctx)
+        fill(SiteContextData.water, color: Color(hex: 0x0B0914), in: &ctx)
 
         var buildings = Path()
         for footprint in SiteContextData.buildings where footprint.count > 2 {
             buildings.addLines(footprint)
             buildings.closeSubpath()
         }
-        ctx.fill(buildings, with: .color(Color(hex: 0x2B2233).opacity(0.9)), style: FillStyle(eoFill: true))
-        ctx.stroke(buildings, with: .color(Color(hex: 0x4A3A54).opacity(0.66)), lineWidth: 3)
+        ctx.fill(buildings, with: .color(Color(hex: 0x251831).opacity(0.95)), style: FillStyle(eoFill: true))
+        ctx.stroke(buildings, with: .color(Color(hex: 0x614676).opacity(0.72)), lineWidth: 3)
 
         let rail = path(SiteContextData.rail)
-        ctx.stroke(rail, with: .color(Color(hex: 0x22262E)), style: StrokeStyle(lineWidth: 18, lineCap: .round))
-        ctx.stroke(rail, with: .color(Color(hex: 0xA8A9A3).opacity(0.72)), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [24, 16]))
+        ctx.stroke(rail, with: .color(Color(hex: 0x17121F)), style: StrokeStyle(lineWidth: 18, lineCap: .round))
+        ctx.stroke(rail, with: .color(Color(hex: 0xA88FBB).opacity(0.68)), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [24, 16]))
 
         let majorRoads = path(SiteContextData.majorRoad)
-        ctx.stroke(majorRoads, with: .color(Color(hex: 0x22262E)), style: StrokeStyle(lineWidth: 27, lineCap: .round, lineJoin: .round))
-        ctx.stroke(majorRoads, with: .color(Color(hex: 0x4A505C)), style: StrokeStyle(lineWidth: 12, lineCap: .round, lineJoin: .round))
+        ctx.stroke(majorRoads, with: .color(Color(hex: 0x17121F)), style: StrokeStyle(lineWidth: 27, lineCap: .round, lineJoin: .round))
+        ctx.stroke(majorRoads, with: .color(Color(hex: 0x493653)), style: StrokeStyle(lineWidth: 12, lineCap: .round, lineJoin: .round))
         let localRoads = path(SiteContextData.localRoad)
-        ctx.stroke(localRoads, with: .color(Color(hex: 0x22262E)), style: StrokeStyle(lineWidth: 19, lineCap: .round, lineJoin: .round))
-        ctx.stroke(localRoads, with: .color(Color(hex: 0x4A505C).opacity(0.9)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
-        ctx.stroke(path(SiteContextData.paths), with: .color(Color(hex: 0xD6C7AB).opacity(0.35)), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [22, 14]))
+        ctx.stroke(localRoads, with: .color(Color(hex: 0x17121F)), style: StrokeStyle(lineWidth: 19, lineCap: .round, lineJoin: .round))
+        ctx.stroke(localRoads, with: .color(Color(hex: 0x493653).opacity(0.9)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+        ctx.stroke(path(SiteContextData.paths), with: .color(Color(hex: 0xC2A4D7).opacity(0.34)), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [22, 14]))
     }
 
     /// Extends one continuous sea fill from the OSM coastline across the festival map and
@@ -82,11 +82,11 @@ enum SiteTerrain {
             sea.addLine(to: CGPoint(x: 8_000, y: coastline.last!.y))
             sea.addLine(to: CGPoint(x: 8_000, y: coastline[0].y))
             sea.closeSubpath()
-            ctx.fill(sea, with: .color(Color(hex: 0x102B3B)))
+            ctx.fill(sea, with: .color(Color(hex: 0x0B0914)))
         }
         let coast = path(SiteContextData.coast)
-        ctx.stroke(coast, with: .color(Color(hex: 0x102B3B)), style: StrokeStyle(lineWidth: 24, lineCap: .round))
-        ctx.stroke(coast, with: .color(Color(hex: 0x78BDD0).opacity(0.35)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+        ctx.stroke(coast, with: .color(Color(hex: 0x0B0914)), style: StrokeStyle(lineWidth: 24, lineCap: .round))
+        ctx.stroke(coast, with: .color(Color(hex: 0xA77BC4).opacity(0.46)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
     }
 
     private static func fill(_ features: [[CGPoint]], color: Color, in ctx: inout GraphicsContext) {
@@ -109,7 +109,7 @@ enum SiteTerrain {
     /// Softly blends the venue illustration into its real surroundings instead of exposing
     /// the hard rectangular edge of the source map on a full-screen phone layout.
     private static func drawEdgeBlend(in ctx: inout GraphicsContext) {
-        let edge = Color(hex: 0x1D3A27)
+        let edge = Color(hex: 0x100A18)
         let fade: CGFloat = 320
         let width: CGFloat = 3840
         let height: CGFloat = 2016
@@ -145,7 +145,7 @@ enum SiteTerrain {
             let text = Text(title)
                 .font(.system(size: 9.5 * inverseScale, weight: .semibold, design: .rounded))
                 .tracking(0.7 * inverseScale)
-                .foregroundColor(Color(hex: 0xD6C7AB).opacity(0.74))
+                .foregroundColor(Color(hex: 0xD5C2E8).opacity(0.82))
             if vertical {
                 var rotated = ctx
                 rotated.translateBy(x: x, y: y)
@@ -158,27 +158,27 @@ enum SiteTerrain {
     }
 
     private static func drawPlanets(in ctx: inout GraphicsContext) {
-        ctx.fill(planetGround, with: .color(Color(hex: 0x1D3A27)))
-        ctx.fill(orangePlanet, with: .color(Color(hex: 0xB9682A)))
-        ctx.fill(orangeSwirl, with: .color(Color(hex: 0xE1A34B)))
+        ctx.fill(planetGround, with: .color(Color(hex: 0x100A18)))
+        ctx.fill(orangePlanet, with: .color(Color(hex: 0x7A3F9D)))
+        ctx.fill(orangeSwirl, with: .color(Color(hex: 0xD781C1)))
         ctx.fill(pinkPlanet, with: .color(Color(hex: 0xD84D91)))
-        ctx.fill(pinkHighlight, with: .color(Color(hex: 0xF28CB9).opacity(0.8)))
-        ctx.fill(amberPlanet, with: .color(Color(hex: 0xA87835)))
-        ctx.fill(amberBands, with: .color(Color(hex: 0xD1A555)))
-        ctx.fill(bluePlanet, with: .color(Color(hex: 0x5E6DA7)))
-        ctx.fill(blueBands, with: .color(Color(hex: 0xA6B4D3).opacity(0.75)))
-        ctx.fill(redPlanet, with: .color(Color(hex: 0x702B36)))
-        ctx.fill(redSwirl, with: .color(Color(hex: 0xB87568).opacity(0.8)))
-        ctx.stroke(saturnRing, with: .color(Color(hex: 0xAFA78D)), lineWidth: 7)
-        ctx.fill(saturnPlanet, with: .color(Color(hex: 0xA49B82)))
-        ctx.stroke(saturnEquator, with: .color(Color(hex: 0xDED5BC).opacity(0.75)), lineWidth: 4)
+        ctx.fill(pinkHighlight, with: .color(Color(hex: 0xF2A5D1).opacity(0.84)))
+        ctx.fill(amberPlanet, with: .color(Color(hex: 0x6B4C86)))
+        ctx.fill(amberBands, with: .color(Color(hex: 0xC1A5FC)))
+        ctx.fill(bluePlanet, with: .color(Color(hex: 0x51436F)))
+        ctx.fill(blueBands, with: .color(Color(hex: 0xBFA9D8).opacity(0.78)))
+        ctx.fill(redPlanet, with: .color(Color(hex: 0x702B58)))
+        ctx.fill(redSwirl, with: .color(Color(hex: 0xD77BAD).opacity(0.84)))
+        ctx.stroke(saturnRing, with: .color(Color(hex: 0xBFA9D8)), lineWidth: 7)
+        ctx.fill(saturnPlanet, with: .color(Color(hex: 0x857496)))
+        ctx.stroke(saturnEquator, with: .color(Color(hex: 0xE0D0EC).opacity(0.78)), lineWidth: 4)
         for (index, petal) in carouselPetals.enumerated() {
             ctx.fill(petal, with: .color(Color(hex: index.isMultiple(of: 2) ? 0xF18CC3 : 0xD95AA4)))
         }
         ctx.fill(carouselHub, with: .color(Color(hex: 0xE84B9F)))
         ctx.stroke(carouselSpokes, with: .color(Color(hex: 0xF6B1D7).opacity(0.9)), lineWidth: 2)
         ctx.stroke(carouselLegs, with: .color(Color(hex: 0x7B3FA0)), lineWidth: 4)
-        ctx.stroke(orangeShadowErase, with: .color(Color(hex: 0x1D3A27)), lineWidth: 20)
+        ctx.stroke(orangeShadowErase, with: .color(Color(hex: 0x100A18)), lineWidth: 20)
     }
 
     private static let orangeShadowErase: Path = {
