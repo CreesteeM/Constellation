@@ -1,4 +1,5 @@
 import CoreImage.CIFilterBuiltins
+import AVFoundation
 import SwiftUI
 import VisionKit
 
@@ -68,12 +69,11 @@ struct JoinSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pasted = ""
     @State private var error: String?
+    @State private var cameraAuthorized = false
     @State private var cameraUnavailable = false
     @State private var cameraPromptPending = false
     @State private var cameraArrowPhase = false
 
-    // `isAvailable` is false until camera access is granted, so gating on it prevents
-    // the first-time scanner presentation that triggers Apple's permission prompt.
     private var scannerSupported: Bool { DataScannerViewController.isSupported }
 
     var body: some View {
@@ -88,14 +88,31 @@ struct JoinSheet: View {
             }.padding(.top, Nibiru.Space.xl)
             if scannerSupported {
                 ZStack {
-                    QRScanner(onCode: { code in
-                        if let info = GroupInfo(joinURL: code) { onJoin(info) } else { error = "Codul ăsta nu e o constelație." }
-                    }, onUnavailable: {
-                        cameraUnavailable = true
-                        cameraPromptPending = false
-                        error = "Accesul la cameră nu este disponibil. Activează-l în Configurări sau lipește codul primit."
-                    })
-                    .clipShape(.rect(cornerRadius: Nibiru.Radius.base))
+                    if cameraAuthorized {
+                        QRScanner(onCode: { code in
+                            if let info = GroupInfo(joinURL: code) { onJoin(info) } else { error = "Codul ăsta nu e o constelație." }
+                        }, onUnavailable: {
+                            cameraUnavailable = true
+                            cameraAuthorized = false
+                            error = "Accesul la cameră nu este disponibil. Activează-l în Configurări sau lipește codul primit."
+                        })
+                        .clipShape(.rect(cornerRadius: Nibiru.Radius.base))
+                    } else {
+                        NibiruCard {
+                            VStack(spacing: Nibiru.Space.m) {
+                                Image(systemName: cameraUnavailable ? "camera.fill.badge.ellipsis" : "camera.viewfinder")
+                                    .font(.system(size: 34)).foregroundStyle(Nibiru.pink)
+                                Text(cameraUnavailable ? "Activează accesul la cameră" : "Deschidem scanerul QR")
+                                    .font(.system(size: 19, weight: .semibold)).foregroundStyle(Nibiru.text)
+                                Text(cameraUnavailable
+                                     ? "Permite accesul din Configurări sau lipește codul primit de la prieteni."
+                                     : "Constellation folosește camera doar pentru codul invitației.")
+                                    .font(.system(size: 15)).foregroundStyle(Nibiru.textMuted)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
                     if cameraPromptPending && !cameraUnavailable {
                         GeometryReader { proxy in
                             VStack(spacing: 6) {
@@ -117,11 +134,7 @@ struct JoinSheet: View {
                 }
                 .frame(height: 380)
                 .task {
-                    cameraPromptPending = !DataScannerViewController.isAvailable
-                    while !DataScannerViewController.isAvailable && !cameraUnavailable {
-                        try? await Task.sleep(for: .milliseconds(250))
-                    }
-                    cameraPromptPending = false
+                    await requestCameraAccess()
                 }
                 .onChange(of: cameraPromptPending) {
                     guard cameraPromptPending else { return }
@@ -160,6 +173,25 @@ struct JoinSheet: View {
         .padding(.horizontal, Nibiru.Space.xl)
         .background(Nibiru.bg)
         .presentationDetents([.large])
+    }
+
+    @MainActor private func requestCameraAccess() async {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            cameraAuthorized = true
+        case .notDetermined:
+            cameraPromptPending = true
+            let granted = await withCheckedContinuation { continuation in
+                AVCaptureDevice.requestAccess(for: .video) { continuation.resume(returning: $0) }
+            }
+            cameraAuthorized = granted
+            cameraUnavailable = !granted
+            cameraPromptPending = false
+        case .denied, .restricted:
+            cameraUnavailable = true
+        @unknown default:
+            cameraUnavailable = true
+        }
     }
 }
 
