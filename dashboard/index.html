@@ -101,7 +101,7 @@
     </div>
     <div class="controls">
       <button id="play">Pauză</button>
-      <label>Ora <input id="hour" type="range" min="0" max="600" step="5" value="0"> <b class="num" id="hourOut">18:00</b></label>
+      <label>Ora <input id="hour" type="range" min="0" max="600" step="5" value="335"> <b class="num" id="hourOut">23:35</b></label>
       <label>k <input id="k" type="range" min="1" max="20" value="5"> <b class="num" id="kOut">5</b></label>
     </div>
     <p class="privacy">Celule de 30 m • bucket-uri de 5 min • fără trasee • celulele cu mai puțin de <span class="num" id="kOut2">5</span> dispozitive sunt ascunse: <span class="num" id="hidden">0</span> acum</p>
@@ -177,7 +177,7 @@ const ramp = (() => {
   return g.getImageData(0, 0, 256, 1).data;
 })();
 
-const HEAT_SCALE = 4, HEAT_MAX = 45, R = 150;
+const HEAT_SCALE = 4, HEAT_MAX = 70, R = 240; // wide, faint stamps: round hotspots, no cell grid or flat square at the peak
 const heat = document.createElement("canvas");
 heat.width = MAP.w / HEAT_SCALE; heat.height = MAP.h / HEAT_SCALE;
 const hctx = heat.getContext("2d", { willReadFrequently: true });
@@ -192,14 +192,15 @@ function drawHeat(list) {
   hctx.clearRect(0, 0, heat.width, heat.height);
   const r = R / HEAT_SCALE;
   for (const c of list) {
-    hctx.globalAlpha = Math.min(1, c.count / HEAT_MAX) * 0.5;
+    hctx.globalAlpha = Math.min(1, c.count / HEAT_MAX) * 0.13;
     hctx.drawImage(blob, c.x / HEAT_SCALE - r, c.y / HEAT_SCALE - r);
   }
   hctx.globalAlpha = 1;
   const img = hctx.getImageData(0, 0, heat.width, heat.height), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
     const a = d[i + 3]; if (!a) continue;
-    d[i] = ramp[a * 4]; d[i + 1] = ramp[a * 4 + 1]; d[i + 2] = ramp[a * 4 + 2]; d[i + 3] = Math.min(255, a * 1.6);
+    const j = Math.min(255, Math.round(a * 2.1)) * 4; // density → ramp; the curve keeps thin crowds from fogging the map
+    d[i] = ramp[j]; d[i + 1] = ramp[j + 1]; d[i + 2] = ramp[j + 2]; d[i + 3] = Math.min(205, 255 * (j / 1020) ** 1.6 * 1.3);
   }
   hctx.putImageData(img, 0, 0);
 }
@@ -254,7 +255,8 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const clock = t => { const m = (18 * 60 + t) % 1440; return `${String(m / 60 | 0).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 const nearest = (x, y) => Object.entries(POIS).reduce((b, [n, p]) => { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; return d < b.d ? { n, d } : b; }, { d: Infinity }).n;
 
-let t = 0, k = 5, current = [], focusedSOS = null;
+let t = 335, k = 5, // pitch opens at 23:35, with the Arena SOS from 23:31 already active
+    current = [], focusedSOS = null;
 
 function focusSOS(sos) {
   const at = sos.live ? livePixel(sos) : sos.at;
@@ -328,15 +330,20 @@ function render(now = performance.now()) {
   let tx = ox - vx * s, ty = oy - vy * s;
   if (focusedSOS?.at) {
     s *= 1.8;
-    tx = W / 2 - focusedSOS.at[0] * s;
-    ty = H / 2 - focusedSOS.at[1] * s;
+    // Center on the SOS, but never scroll past the festival grounds (that left a black band under the map).
+    const clamp = (v, lo, hi) => lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v));
+    tx = clamp(W / 2 - focusedSOS.at[0] * s, W - (SITE.x + SITE.w) * s, -SITE.x * s);
+    ty = clamp(H / 2 - focusedSOS.at[1] * s, H - (SITE.y + SITE.h) * s, -SITE.y * s);
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * tx, dpr * ty);
+  // Only the festival grounds: the official map's NIBIRU title, logo and legend stay off screen (SPEC: no NIBIRU assets).
+  ctx.save(); ctx.beginPath(); ctx.roundRect(SITE.x, SITE.y, SITE.w, SITE.h, 48); ctx.clip();
   if (mapImg.complete && mapImg.naturalWidth) ctx.drawImage(mapImg, 0, 0, MAP.w, MAP.h);
-  ctx.fillStyle = "rgba(0,0,0,.8)"; ctx.fillRect(0, 0, MAP.w, MAP.h);
+  ctx.fillStyle = "rgba(0,0,0,.78)"; ctx.fillRect(0, 0, MAP.w, MAP.h);
   ctx.drawImage(heat, 0, 0, MAP.w, MAP.h);
+  ctx.restore();
   const pulse = reduceMotion ? .5 : (Math.sin(now / 300) + 1) / 2;
   const realMarkers = liveSOS.filter(s => s.status !== "preluată").map(livePixel).filter(Boolean);
   for (const at of realMarkers) {
@@ -360,7 +367,7 @@ function render(now = performance.now()) {
   }
 }
 
-let playing = !reduceMotion, last = 0;
+let playing = false, last = 0; // paused on the 23:35 frame so the presenter talks over the active SOS, then presses Pornește
 function loop(now) {
   if (playing && now - last > 700) { last = now; t = t >= 600 ? 0 : t + 5; $("hour").value = t; update(); }
   else render(now);
