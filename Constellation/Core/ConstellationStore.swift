@@ -42,6 +42,7 @@ final class ConstellationStore {
     @ObservationIgnored private var gpsFix: Fix?
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var tick = 0
+    @ObservationIgnored private var savedGossip = Data()
     @ObservationIgnored private var sim: SimulatedFriends?
     @ObservationIgnored private var demoSyncTimestamp: UInt32 = 0
 
@@ -105,7 +106,7 @@ final class ConstellationStore {
         finder.stop()
         group = nil; members = [:]; messages = []; meetingPoint = nil; rsvps = [:]; pendingProposal = nil; recap = RecapStats()
         crypto = nil; gossip = Gossip(); latestLocPacket = [:]; ephToMember = [:]
-        save()
+        save(); saveGossip()
     }
 
     // MARK: - Actions
@@ -247,6 +248,7 @@ final class ConstellationStore {
         guard let group else { return }
         crypto = GroupCrypto(keyData: group.key)
         rotateEphemeral()
+        if let data = try? Data(contentsOf: Self.gossipURL) { gossip.restore(data) }
 
         mesh.onPacket = { [weak self] data in self?.receive(data) }
         mesh.onLinkUp = { [weak self] link in self?.syncLink(link) }
@@ -284,6 +286,7 @@ final class ConstellationStore {
             }
         }
         if tick % 12 == 0 { gossip.prune() }
+        if tick % 3 == 0 { saveGossip() }
         if tick % 2 == 0 { refreshSOSAcknowledgements() }
         syncLiveActivity(force: false)
     }
@@ -533,6 +536,18 @@ final class ConstellationStore {
         let s = Saved(me: me, group: group, members: Array(members.values), messages: messages,
                       meetingPoint: meetingPoint, recap: recap, savedAt: .now)
         try? JSONEncoder().encode(s).write(to: Self.fileURL, options: .atomic)
+    }
+
+    /// Packets carried for others, kept apart from the group file: iOS may kill a backgrounded app
+    /// without warning, so this is written every 15 s when it changed.
+    // ponytail: up to 15 s of fresh relays lost on a kill; write on every hold if that matters.
+    private static let gossipURL = URL.documentsDirectory.appending(path: "gossip.bin")
+
+    private func saveGossip() {
+        let data = gossip.archive()
+        guard data != savedGossip else { return }
+        savedGossip = data
+        try? data.write(to: Self.gossipURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     private func load() {

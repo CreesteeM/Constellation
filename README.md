@@ -52,6 +52,18 @@ GPS → ultima poziție cunoscută → BLE mesh → harta grupului
 BLE RSSI → proximitate                         Nearby Interaction → căutare de aproape
 ```
 
+### Mesh-ul: fiecare telefon e un nod
+
+Constellation nu are server: telefoanele formează singure o rețea mesh prin Bluetooth Low Energy. Fiecare telefon emite și ascultă în același timp, se conectează la vecinii din rază și dă mai departe ce primește.
+
+- **Store-and-forward.** Telefonul tău păstrează pachetele pe care le duce, inclusiv pe ale altor grupuri, și le predă fiecărui vecin nou care apare în rază. Un mesaj trimis când nu e nimeni aproape pleacă singur în momentul în care te apropii de cineva.
+- **Supraviețuiește închiderii aplicației.** Pachetele duse pentru alții sunt salvate pe telefon, așa că le duci mai departe și după ce iOS închide aplicația.
+- **Mai multe salturi.** Un mesaj poate trece prin până la 7 telefoane, o poziție prin până la 4. În fișa prietenului vezi dacă poziția lui a venit direct sau prin câte telefoane a trecut.
+- **Criptat pentru grup.** Totul e criptat cu cheia grupului primită prin QR (ChaChaPoly). Telefoanele străine dau mai departe pachetele fără să le poată citi sau modifica, iar identificatorul tău de pe rețea se schimbă în fiecare oră.
+- **Fără dubluri.** Același mesaj nu apare de două ori, chiar dacă ajunge pe mai multe drumuri. Pentru fiecare prieten contează doar cea mai nouă poziție.
+- **Gândit pentru mulțime.** Mesajele grupului tău și cererile SOS au prioritate și pleacă imediat. Pachetele străinilor așteaptă o fracțiune de secundă și nu mai sunt retransmise dacă vecinii le-au trimis deja, ca rețeaua să nu se înece când mii de telefoane sunt pe aceeași plajă.
+- **Expiră singure.** Pozițiile circulă 30 de minute, mesajele 6 ore, cererile SOS 2 ore.
+
 Pozițiile sunt afișate cu momentul ultimei actualizări; o poziție mai veche poate să nu mai reflecte locul actual al persoanei. Schimbul între telefoane și funcțiile de bază sunt concepute pentru utilizare fără internet. Gateway-ul SOS cere ca telefonul și calculatorul să poată comunica în aceeași rețea locală. Heatmap-ul rămâne simulat.
 
 ## Pornire
