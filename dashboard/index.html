@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIBIRU • Dispecerat</title>
+<style>
+  @font-face { font-family: "Space Grotesk"; src: url("../Shared/Fonts/SpaceGrotesk.ttf"); font-weight: 300 700; }
+  :root {
+    --pink: #FFA0D1; --pink-text: #FFA4D7; --hot: #DB2475;
+    --bg: #000; --surface: #0A0A0A; --card: #111; --sep: #242424;
+    --muted: rgba(255,255,255,.6); --danger: #FF6A6A;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: #fff; font: 15px/1.4 -apple-system, system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  .num { font-family: "Space Grotesk", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  header { display: flex; align-items: center; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--sep); }
+  h1 { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+  h2 { font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--muted); margin-bottom: 12px; }
+  .badge { background: var(--pink); color: #000; font-weight: 700; font-size: 12px; padding: 4px 12px; border-radius: 999px; }
+  header .stat { margin-left: auto; color: var(--muted); font-size: 14px; }
+  header .stat b { color: #fff; font-size: 20px; }
+  main { flex: 1; display: grid; grid-template-columns: 7fr 3fr; min-height: 0; }
+  #mapcol { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--sep); }
+  #mapwrap { flex: 1; position: relative; min-height: 0; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .controls { display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: var(--surface); border-top: 1px solid var(--sep); flex-wrap: wrap; }
+  .controls label { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; }
+  .controls label b { color: #fff; min-width: 48px; font-size: 18px; }
+  #hour { width: 320px; }
+  input[type=range] { accent-color: var(--pink); }
+  button { background: var(--pink); color: #000; border: 0; border-radius: 999px; font: 700 14px system-ui; padding: 8px 16px; cursor: pointer; min-width: 92px; }
+  button:active { background: #E06AB8; }
+  .privacy { color: var(--muted); font-size: 13px; padding: 0 24px 12px; background: var(--surface); }
+  aside { padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 32px; }
+  .sos { background: var(--card); border-radius: 24px; padding: 16px; margin-bottom: 12px; display: grid; gap: 4px; }
+  .sos.old { opacity: .45; }
+  .sos .row { display: flex; align-items: center; gap: 8px; }
+  .sos .zone { font-weight: 700; }
+  .sos .meta { color: var(--muted); font-size: 13px; }
+  .pill { color: #000; font-weight: 700; font-size: 12px; padding: 2px 10px; border-radius: 999px; }
+  .medical { background: var(--danger); } .pierdut { background: #BCE7FF; } .pericol { background: #FFD268; }
+  .empty { color: var(--muted); font-size: 14px; }
+  .zone-row { margin-bottom: 14px; }
+  .zone-row .row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .bar { height: 8px; border-radius: 999px; background: var(--sep); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #F8A7D3, #DB2475); border-radius: 999px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NIBIRU • DISPECERAT</h1>
+  <span class="badge">DATE SIMULATE</span>
+  <div class="stat">Dispozitive anonime pe hartă: <b class="num" id="devices">0</b></div>
+</header>
+<main>
+  <section id="mapcol">
+    <div id="mapwrap"><canvas id="map"></canvas></div>
+    <div class="controls">
+      <button id="play">Pauză</button>
+      <label>Ora <input id="hour" type="range" min="0" max="600" step="5" value="0"> <b class="num" id="hourOut">18:00</b></label>
+      <label>k <input id="k" type="range" min="1" max="20" value="5"> <b class="num" id="kOut">5</b></label>
+    </div>
+    <p class="privacy">Celule de 30 m • bucket-uri de 5 min • fără trasee • celulele cu mai puțin de <span class="num" id="kOut2">5</span> dispozitive sunt ascunse: <span class="num" id="hidden">0</span> acum</p>
+  </section>
+  <aside>
+    <div><h2>SOS</h2><div id="sosList"></div></div>
+    <div><h2>TOP 3 ZONE AGLOMERATE</h2><div id="top"></div></div>
+  </aside>
+</main>
+<script>
+// Coordinates are pixels of the official map (3840×2016), the same space as SiteMap.swift.
+// ponytail: POIs duplicated from SiteMap.swift; move both to a shared map_calibration.json if they drift.
+const MAP = { w: 3840, h: 2016 }, SITE = { x: 1430, y: 380, w: 2250, h: 1540 };
+const CELL = 98; // 30 m at 3.27 px/m
+const POIS = {
+  "Nibiru Arena": [2585, 1622], "Center Stage": [3206, 684], "Berăria Nibiru": [1771, 732], "The Fool": [2940, 1298],
+  "Space Theatre": [2868, 1075], "Muzeul Planetelor": [2239, 1346], "Parc de distracții": [2069, 552],
+  "Roata panoramică": [1992, 1001], "Hype Play": [3034, 1406], "Punct medical": [1603, 953],
+  "Acces rapid N": [1560, 427], "Acces rapid S": [3384, 1788],
+};
+
+// t = minutes since 18:00. Evening curve: entry wave, Arena peak at the headliner (DJ Snake, 00:00), exodus after 02:30.
+const bell = (t, mid, width) => Math.exp(-((t - mid) ** 2) / (2 * width ** 2));
+const early = t => bell(t, 120, 150);
+const HOTSPOTS = [
+  ["Nibiru Arena", 230, t => 0.3 + 1.7 * bell(t, 370, 130)],
+  ["Center Stage", 140, t => 0.2 + 1.0 * bell(t, 270, 45)],
+  ["Berăria Nibiru", 120, t => 0.4 + 0.6 * bell(t, 330, 90)],
+  ["The Fool", 110, t => 0.5 * early(t) + 0.2],
+  ["Space Theatre", 100, t => 0.4 * early(t)],
+  ["Hype Play", 100, t => 0.4 * early(t)],
+  ["Muzeul Planetelor", 100, t => 0.4 * early(t)],
+  ["Parc de distracții", 140, t => 0.6 * early(t)],
+  ["Roata panoramică", 110, t => 0.5 * early(t) + 0.1],
+  ["Acces rapid N", 120, t => 0.9 * bell(t, 50, 60) + 1.2 * bell(t, 560, 45)],
+  ["Acces rapid S", 120, t => 0.9 * bell(t, 50, 60) + 1.4 * bell(t, 570, 45)],
+].map(([poi, sigma, w]) => ({ at: POIS[poi], sigma, w }));
+const crowd = t => 28 * (0.35 + 0.65 * bell(t, 360, 200));
+
+function rnd(a, b, c) { // deterministic noise per (cell, bucket)
+  let h = (a * 374761393 + b * 668265263 + c * 1274126177) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// Aggregated counts per (cell, bucket); this is all the dashboard ever sees, never individual traces.
+function cells(t) {
+  const out = [];
+  for (let gx = Math.floor(SITE.x / CELL); gx * CELL < SITE.x + SITE.w; gx++)
+    for (let gy = Math.floor(SITE.y / CELL); gy * CELL < SITE.y + SITE.h; gy++) {
+      const x = (gx + .5) * CELL, y = (gy + .5) * CELL;
+      let e = 0;
+      for (const s of HOTSPOTS) e += s.w(t) * Math.exp(-((x - s.at[0]) ** 2 + (y - s.at[1]) ** 2) / (2 * s.sigma ** 2));
+      const count = Math.round(crowd(t) * e * (0.75 + 0.5 * rnd(gx, gy, t))) + Math.floor(rnd(gy, gx, t + 7) * 4);
+      if (count > 0) out.push({ x, y, count });
+    }
+  return out;
+}
+const visible = (all, k) => all.filter(c => c.count >= k);
+
+// Pink ramp from SPEC §6.9: transparent → #F8A7D3 → #F872B7 → #ED4B9B → #DB2475 → #BD145C
+const ramp = (() => {
+  const c = document.createElement("canvas"); c.width = 256; c.height = 1;
+  const g = c.getContext("2d"), lg = g.createLinearGradient(0, 0, 256, 0);
+  [[0, "rgba(248,167,211,0)"], [.15, "#F8A7D3"], [.35, "#F872B7"], [.55, "#ED4B9B"], [.75, "#DB2475"], [1, "#BD145C"]]
+    .forEach(([o, col]) => lg.addColorStop(o, col));
+  g.fillStyle = lg; g.fillRect(0, 0, 256, 1);
+  return g.getImageData(0, 0, 256, 1).data;
+})();
+
+const HEAT_SCALE = 4, HEAT_MAX = 45, R = 150;
+const heat = document.createElement("canvas");
+heat.width = MAP.w / HEAT_SCALE; heat.height = MAP.h / HEAT_SCALE;
+const hctx = heat.getContext("2d", { willReadFrequently: true });
+const blob = (() => { // one soft radial dot, stamped per cell with alpha = count
+  const c = document.createElement("canvas"), r = R / HEAT_SCALE; c.width = c.height = r * 2;
+  const g = c.getContext("2d"), rg = g.createRadialGradient(r, r, 0, r, r, r);
+  rg.addColorStop(0, "rgba(0,0,0,1)"); rg.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = rg; g.fillRect(0, 0, r * 2, r * 2); return c;
+})();
+
+function drawHeat(list) {
+  hctx.clearRect(0, 0, heat.width, heat.height);
+  const r = R / HEAT_SCALE;
+  for (const c of list) {
+    hctx.globalAlpha = Math.min(1, c.count / HEAT_MAX) * 0.5;
+    hctx.drawImage(blob, c.x / HEAT_SCALE - r, c.y / HEAT_SCALE - r);
+  }
+  hctx.globalAlpha = 1;
+  const img = hctx.getImageData(0, 0, heat.width, heat.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3]; if (!a) continue;
+    d[i] = ramp[a * 4]; d[i + 1] = ramp[a * 4 + 1]; d[i + 2] = ramp[a * 4 + 2]; d[i + 3] = Math.min(255, a * 1.6);
+  }
+  hctx.putImageData(img, 0, 0);
+}
+
+// Fictional SOS feed (S1 not wired yet; a real one would come in via the phone gateway).
+const SOS = [
+  [52, "pierdut", "Parc de distracții", 1], [118, "medical", "Nibiru Arena", 3], [205, "pericol", "Berăria Nibiru", 2],
+  [262, "medical", "Center Stage", 4], [331, "pierdut", "Nibiru Arena", 5], [368, "medical", "Nibiru Arena", 2],
+  [447, "pericol", "The Fool", 3], [552, "pierdut", "Acces rapid S", 1],
+].map(([t, kind, zone, hops], i) => ({
+  t, kind, zone, hops, at: [POIS[zone][0] + (rnd(i, 1, 3) - .5) * 160, POIS[zone][1] + (rnd(i, 2, 3) - .5) * 160],
+}));
+const ACTIVE_MIN = 30;
+const LABEL = { medical: "Medical", pierdut: "Pierdut", pericol: "Pericol" };
+
+const $ = id => document.getElementById(id);
+const canvas = $("map"), ctx = canvas.getContext("2d");
+const mapImg = new Image(); mapImg.src = "../Constellation/Resources/nibiru_map.webp"; mapImg.onload = () => render();
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const clock = t => { const m = (18 * 60 + t) % 1440; return `${String(m / 60 | 0).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+const nearest = (x, y) => Object.entries(POIS).reduce((b, [n, p]) => { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; return d < b.d ? { n, d } : b; }, { d: Infinity }).n;
+
+let t = 0, k = 5, current = [];
+
+function update() {
+  const all = cells(t);
+  current = visible(all, k);
+  drawHeat(current);
+  $("hourOut").textContent = clock(t);
+  $("kOut").textContent = $("kOut2").textContent = k;
+  $("hidden").textContent = all.length - current.length;
+  $("devices").textContent = current.reduce((s, c) => s + c.count, 0).toLocaleString("ro-RO");
+
+  const byZone = {};
+  for (const c of current) { const z = nearest(c.x, c.y); byZone[z] = (byZone[z] || 0) + c.count; }
+  const top = Object.entries(byZone).sort((a, b) => b[1] - a[1]).slice(0, 3), total = current.reduce((s, c) => s + c.count, 0) || 1;
+  $("top").innerHTML = top.map(([z, n]) => `<div class="zone-row"><div class="row"><span>${z}</span><span class="num">${Math.round(n / total * 100)}%</span></div><div class="bar"><i style="width:${n / top[0][1] * 100}%"></i></div></div>`).join("") || `<p class="empty">Nicio celulă peste k.</p>`;
+
+  const seen = SOS.filter(s => s.t <= t).reverse();
+  $("sosList").innerHTML = seen.map(s => {
+    const ago = t - s.t, old = ago > ACTIVE_MIN;
+    return `<div class="sos${old ? " old" : ""}"><div class="row"><span class="pill ${s.kind}">${LABEL[s.kind]}</span><span class="zone">lângă ${s.zone}</span></div>
+      <div class="meta"><span class="num">${clock(s.t)}</span> • ${ago ? `acum <span class="num">${ago}</span> min` : "acum"} • <span class="num">${s.hops}</span> ${s.hops === 1 ? "salt" : "salturi"} prin mesh • ${old ? "rezolvat" : "activ"} • simulat</div></div>`;
+  }).join("") || `<p class="empty">Niciun SOS. Toată lumea e pe orbită.</p>`;
+  render();
+}
+
+function render(now = performance.now()) {
+  const dpr = devicePixelRatio, W = canvas.clientWidth, H = canvas.clientHeight;
+  if (canvas.width !== W * dpr || canvas.height !== H * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
+  const pad = 60, vx = SITE.x - pad, vy = SITE.y - pad, vw = SITE.w + 2 * pad, vh = SITE.h + 2 * pad;
+  const s = Math.min(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (ox - vx * s), dpr * (oy - vy * s));
+  if (mapImg.complete && mapImg.naturalWidth) ctx.drawImage(mapImg, 0, 0, MAP.w, MAP.h);
+  ctx.fillStyle = "rgba(0,0,0,.8)"; ctx.fillRect(0, 0, MAP.w, MAP.h);
+  ctx.drawImage(heat, 0, 0, MAP.w, MAP.h);
+  const pulse = reduceMotion ? .5 : (Math.sin(now / 300) + 1) / 2;
+  for (const sos of SOS.filter(x => x.t <= t && t - x.t <= ACTIVE_MIN)) {
+    ctx.beginPath(); ctx.arc(sos.at[0], sos.at[1], 40 + pulse * 40, 0, 7);
+    ctx.fillStyle = `rgba(255,106,106,${.35 * (1 - pulse)})`; ctx.fill();
+    ctx.beginPath(); ctx.arc(sos.at[0], sos.at[1], 22, 0, 7);
+    ctx.fillStyle = "#FF6A6A"; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = "#000"; ctx.stroke();
+  }
+}
+
+let playing = !reduceMotion, last = 0;
+function loop(now) {
+  if (playing && now - last > 700) { last = now; t = t >= 600 ? 0 : t + 5; $("hour").value = t; update(); }
+  else render(now);
+  requestAnimationFrame(loop);
+}
+$("play").textContent = playing ? "Pauză" : "Pornește";
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pauză" : "Pornește"; };
+$("hour").oninput = e => { t = +e.target.value; update(); };
+$("k").oninput = e => { k = +e.target.value; update(); };
+addEventListener("resize", () => render());
+
+// Self-check (open the console): k-suppression never leaks a cell under k.
+for (const tt of [0, 300, 600]) for (const kk of [1, 5, 20])
+  console.assert(visible(cells(tt), kk).every(c => c.count >= kk), `k=${kk} leaked at t=${tt}`);
+
+update();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
