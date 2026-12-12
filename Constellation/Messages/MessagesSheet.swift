@@ -3,6 +3,7 @@ import SwiftUI
 /// Quick preset messages over the mesh (SPEC F6). No free text in v1.
 struct MessagesSheet: View {
     @Environment(ConstellationStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @Binding var recipient: UUID?
     @State private var showSOS = false
 
@@ -20,6 +21,10 @@ struct MessagesSheet: View {
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .glassEffect(.regular.interactive(), in: .capsule)
                 }
+                Button("Închide", systemImage: "xmark") { dismiss() }
+                    .labelStyle(.iconOnly).font(.system(size: 14, weight: .bold))
+                    .frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Închide mesajele")
             }
             .padding(Nibiru.Space.xl)
 
@@ -49,14 +54,16 @@ struct MessagesSheet: View {
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
-                GlassEffectContainer(spacing: 6) {
-                    HStack(spacing: 6) {
-                        ForEach(Preset.allCases, id: \.self) { p in
-                            GlassChip(title: p.text) { store.send(p, to: recipient) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    GlassEffectContainer(spacing: 6) {
+                        HStack(spacing: 6) {
+                            ForEach(Preset.allCases, id: \.self) { p in
+                                GlassChip(title: p.text) { store.send(p, to: recipient) }
+                            }
                         }
+                        .padding(.horizontal, Nibiru.Space.l)
+                        .padding(.vertical, Nibiru.Space.m)
                     }
-                    .padding(.horizontal, Nibiru.Space.l)
-                    .padding(.vertical, Nibiru.Space.m)
                 }
             }
         }

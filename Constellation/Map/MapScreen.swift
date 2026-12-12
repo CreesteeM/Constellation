@@ -20,6 +20,7 @@ struct MapScreen: View {
     @State private var finding: UUID?
     @State private var viewSize: CGSize = .zero
     @State private var chrome: [String: CGRect] = [:]   // glass overlays POI labels must not slide under
+    @State private var buttonPulse: [String: Int] = [:]
 
     var body: some View {
         ZStack {
@@ -28,7 +29,16 @@ struct MapScreen: View {
         }
         .overlay(alignment: .top) { topBar.tracksFrame("top", in: $chrome) }
         .overlay(alignment: .trailing) { if !placingPin { toolbar.tracksFrame("tools", in: $chrome) } }
-        .overlay(alignment: .bottom) { (placingPin ? AnyView(pinBar) : AnyView(bottomBar)).tracksFrame("bottom", in: $chrome) }
+        .overlay(alignment: .bottom) {
+            Group {
+                if placingPin {
+                    pinBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    bottomBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .tracksFrame("bottom", in: $chrome)
+        }
         .sheet(item: $selected) { id in
             if let m = store.members[id] {
                 MemberSheet(member: m,
@@ -48,14 +58,13 @@ struct MapScreen: View {
     private func mapLayer(_ size: CGSize) -> some View {
         let t = MapTransform(view: size, zoom: zoom, offset: offset)
         return ZStack {
-            Nibiru.bg
-            if let img = SiteMap.image {
-                // Official NIBIRU 2026 map, shown as-is; legend locations are drawn on top as markers.
-                Image(uiImage: img).resizable().interpolation(.high)
-                    .frame(width: SiteMap.size.width * t.k, height: SiteMap.size.height * t.k)
-                    .position(t.screen(CGPoint(x: SiteMap.size.width / 2, y: SiteMap.size.height / 2)))
-                    .allowsHitTesting(false)
-            }
+            // Continue the venue palette beyond the drawn map bounds, so panning never
+            // exposes the app's black starfield as an abrupt edge.
+            LinearGradient(
+                colors: [Color(hex: 0x18251F), Color(hex: 0x14252A), Color(hex: 0x102B3B)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
             siteArtwork(t, avoid: Array(chrome.values))
             TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
                 Canvas { ctx, _ in
@@ -99,9 +108,11 @@ struct MapScreen: View {
         .onChange(of: size) { viewSize = size }
     }
 
-    /// Legend locations as markers with labels, over the official map.
+    /// Native redraw of the official map (SiteTerrain) with legend locations as markers and labels.
     private func siteArtwork(_ t: MapTransform, avoid: [CGRect]) -> some View {
         Canvas { ctx, canvasSize in
+            var terrain = ctx   // SiteTerrain applies its own site→screen transform; keep ctx in screen space
+            SiteTerrain.draw(in: &terrain, size: canvasSize, k: t.k) { t.screen(CGPoint(x: $0, y: $1)) }
             // Stages label first; a label that would overlap another or the glass chrome is skipped.
             var taken = avoid.map { $0.insetBy(dx: -6, dy: -6) }
             let pois = SiteMap.pois.sorted(by: { $0.kind == .stage && $1.kind != .stage })
@@ -196,7 +207,7 @@ struct MapScreen: View {
         m < 1000 ? "\(Int(m.rounded())) m" : String(format: "%.1f km", m / 1000)
     }
 
-    /// Centers on me; with no fix on site, fits the whole festival left of the toolbar.
+    /// Centers on me; with no fix on site, frames the central festival area left of the toolbar.
     private func recenter() {
         guard viewSize != .zero else { return }
         let usable = viewSize.width - (48 + Nibiru.Space.l + Nibiru.Space.s)   // minus the toolbar strip
@@ -205,9 +216,10 @@ struct MapScreen: View {
         if let f = store.myFix, SiteMap.contains(f) {
             target = SiteMap.point(f)
         } else {
-            target = CGPoint(x: SiteMap.siteRect.midX, y: SiteMap.siteRect.midY)
-            let fitK = min((usable - 2 * Nibiru.Space.xxl) / SiteMap.siteRect.width,   // room for edge labels
-                           (viewSize.height - 320) / SiteMap.siteRect.height)   // top pill + next-set card
+            let festivalFocus = CGRect(x: 1500, y: 430, width: 1750, height: 1450)
+            target = CGPoint(x: festivalFocus.midX, y: festivalFocus.midY)
+            let fitK = min((usable - 2 * Nibiru.Space.xxl) / festivalFocus.width,
+                           (viewSize.height - 320) / festivalFocus.height)
             zoom = fitK / MapTransform(view: viewSize, zoom: 1, offset: .zero).k
             baseZoom = zoom
             center.x = usable / 2
@@ -255,10 +267,10 @@ struct MapScreen: View {
     private var toolbar: some View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
-                toolButton("location.fill") { withAnimation(.snappy) { recenter() } }
-                toolButton("mappin.and.ellipse") { placingPin = true }
-                toolButton("message.fill", badge: store.unread) { messageTo = nil; showMessages = true }
-                toolButton("qrcode") { showInvite = true }
+                toolButton("location.fill", label: "Recentrează harta") { withAnimation(.spring(response: 0.48, dampingFraction: 0.78)) { recenter() } }
+                toolButton("mappin.and.ellipse", label: "Pune punct de întâlnire") { withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { placingPin = true } }
+                toolButton("message.fill", label: "Mesaje", badge: store.unread) { messageTo = nil; showMessages = true }
+                toolButton("qrcode", label: "Invită prieteni") { showInvite = true }
                 Menu {
                     Button("Recap-ul serii", systemImage: "sparkles") { showRecap = true }
                     Button(store.demoMode ? "Oprește modul demo" : "Mod demo", systemImage: "wand.and.stars") { store.toggleDemo() }
@@ -275,12 +287,18 @@ struct MapScreen: View {
         .padding(.trailing, Nibiru.Space.l)
     }
 
-    private func toolButton(_ symbol: String, badge: Int = 0, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func toolButton(_ symbol: String, label: String, badge: Int = 0, action: @escaping () -> Void) -> some View {
+        Button {
+            buttonPulse[symbol, default: 0] += 1
+            withAnimation(.snappy(duration: 0.24), action)
+        } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+                .symbolEffect(.bounce, value: buttonPulse[symbol, default: 0])
                 .foregroundStyle(Nibiru.text).frame(width: 48, height: 48)
         }
+        .accessibilityLabel(label)
         .glassEffect(.regular.interactive(), in: .circle)
+        .sensoryFeedback(.selection, trigger: buttonPulse[symbol, default: 0])
         .overlay(alignment: .topTrailing) {
             if badge > 0 {
                 Text("\(badge)").font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
@@ -320,20 +338,22 @@ struct MapScreen: View {
     private var pinBar: some View {
         VStack(spacing: Nibiru.Space.m) {
             NibiruCaption(text: "Pune punct de întâlnire")
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 6) {
-                    ForEach(SiteMap.meetingLabels, id: \.self) { l in
-                        GlassChip(title: l, selected: l == pinLabel) { pinLabel = l }
+            ScrollView(.horizontal, showsIndicators: false) {
+                GlassEffectContainer(spacing: 6) {
+                    HStack(spacing: 6) {
+                        ForEach(SiteMap.meetingLabels, id: \.self) { l in
+                            GlassChip(title: l, selected: l == pinLabel) { pinLabel = l }
+                        }
                     }
                 }
             }
             HStack(spacing: Nibiru.Space.m) {
-                Button("Renunță") { placingPin = false }.buttonStyle(.nibiruGlass)
+                Button("Renunță") { withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false } }.buttonStyle(.nibiruGlass)
                 Button("Pune aici") {
                     let c = SiteMap.coordinate(MapTransform(view: viewSize, zoom: zoom, offset: offset)
                         .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)))
                     store.setMeetingPoint(lat: c.latitude, lon: c.longitude, label: pinLabel)
-                    placingPin = false
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false }
                 }
                 .buttonStyle(.nibiruPink)
             }

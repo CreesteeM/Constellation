@@ -3,10 +3,19 @@ import SwiftUI
 /// Recap card (SPEC F9): rendered to a 1080×1920 PNG with ImageRenderer, shared offline.
 struct RecapSheet: View {
     @Environment(ConstellationStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var image: Image?
 
     var body: some View {
         VStack(spacing: Nibiru.Space.l) {
+            HStack {
+                NibiruCaption(text: "Recap-ul serii")
+                Spacer()
+                Button("Închide", systemImage: "xmark") { dismiss() }
+                    .labelStyle(.iconOnly).font(.system(size: 14, weight: .bold))
+                    .frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Închide recap-ul")
+            }
             RecapCard(snapshot: .init(store))
                 .frame(width: 360 * 0.8, height: 640 * 0.8)
                 .scaleEffect(1)

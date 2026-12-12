@@ -31,3 +31,14 @@
 
 ## Conținut generat de AI
 - _de etichetat aici orice imagine / text generat._
+| `Constellation/App/OnboardingView.swift` | asistat | Codex GPT-6 | Respirație subtilă pentru planeta onboarding; oprită când Reduce Motion e activ |
+| `Constellation/LiveActivity/LiveActivityController.swift` | asistat | Codex GPT-6 | Serializare și invalidare update-uri după încheiere; închide toate activitățile Constellation active |
+| `README.md` | generat | Codex GPT-6 | Documentație GitHub în română pentru prototipul iOS și dashboard |
+| `docs/screenshots/map-demo.png` | captură | Codex GPT-6 | Captură din simulatorul iPhone 17 pentru galeria README; date fictive |
+| `Constellation/Map/MapScreen.swift` | asistat | Codex GPT-6 | Microanimații tactile pentru controalele hărții, etichete VoiceOver și tranziție animată pentru modul de plasare pin |
+| `Constellation/Map/MapScreen.swift` | asistat | Codex GPT-6 | Încadrare inițială mai apropiată pe zona festivalului și fundal continuu în afara hărții |
+| `Constellation/LiveActivity/LiveActivityController.swift` | asistat | Codex GPT-6 | Capturează identificatorii activităților pentru închidere serializată, compatibilă Swift 6 |
+| `Constellation/Group/GroupSheets.swift`, `Constellation/Messages/MessagesSheet.swift`, `Constellation/Recap/RecapSheet.swift` | asistat | Codex GPT-6 | Închidere explicită pentru sheet-uri, feedback la copierea invitației, chip-uri scrollabile și controale mai ușor de folosit |
+| `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | Comutator accesibil pentru ARKit Camera Assistance și fallback explicit pentru dispozitive/demo fără suport |
+| `Constellation/Finder/FinderView.swift`, `Constellation/Mesh/SimulatedFriends.swift` | asistat | Codex GPT-6 | Camera Assistance simulată în modul demo, rază extinsă pentru săgeată și marcaj vizibil DEMO |
+| `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | Instrucțiuni UWB pentru ambele persoane; afișarea reciprocă a distanței și direcției |
