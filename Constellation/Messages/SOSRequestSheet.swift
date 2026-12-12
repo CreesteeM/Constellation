@@ -40,7 +40,7 @@ struct SOSRequestSheet: View {
                 .tint(Nibiru.pink)
                 .font(.system(size: 14, weight: .medium))
                 if shareLocation {
-                    Text("Poziția exactă va fi inclusă în mesajul criptat pentru constelația ta și poate fi văzută de telefoanele care îl retransmit.")
+                    Text("Poziția exactă e criptată pentru constelația ta, iar telefoanele care o retransmit nu o pot citi. Dacă cererea ajunge la gateway-ul demo, persoanele care îl operează pot vedea coordonatele.")
                         .font(.system(size: 12)).foregroundStyle(Nibiru.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }

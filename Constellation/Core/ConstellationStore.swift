@@ -121,11 +121,22 @@ final class ConstellationStore {
 
     func leaveGroup() {
         if simulatedFriends { toggleSimulatedFriends() }
+        ticker?.invalidate()
+        ticker = nil
         liveActivity.end()
         finder.stop()
+        mesh.stop()
+        location.onFix = nil
+        location.stop()
+
         group = nil; members = [:]; messages = []; meetingPoint = nil; rsvps = [:]; pendingProposal = nil; recap = RecapStats()
+        sosRequests = []; delivered = [:]; unread = 0; incomingFinder = nil
+        myFix = nil; gpsFix = nil; neighborCount = 0; bluetoothPermissionResolved = false
+        demoMode = false; demoAnchor = nil; simulatedFriends = false; demoSyncTimestamp = 0
         crypto = nil; gossip = Gossip(); latestLocPacket = [:]; ephToMember = [:]
-        save(); saveGossip()
+        lastTokenPacket = nil; latestTokenTS = [:]; lastPublish = nil; lastReunionAt = [:]
+        ephemeral = (0, Data())
+        save(); saveGossip(force: true)
     }
 
     // MARK: - Actions
@@ -282,7 +293,12 @@ final class ConstellationStore {
         guard let group else { return }
         crypto = GroupCrypto(keyData: group.key)
         rotateEphemeral()
-        if let data = try? Data(contentsOf: Self.gossipURL) { gossip.restore(data) }
+        if let data = try? Data(contentsOf: Self.gossipURL) {
+            gossip.restore(data)
+            savedGossip = data
+        } else {
+            savedGossip = Data()
+        }
 
         mesh.onPacket = { [weak self] data in self?.receive(data) }
         mesh.onLinkUp = { [weak self] link in self?.syncLink(link) }
@@ -607,11 +623,13 @@ final class ConstellationStore {
     // ponytail: up to 15 s of fresh relays lost on a kill; write on every hold if that matters.
     private static let gossipURL = URL.documentsDirectory.appending(path: "gossip.bin")
 
-    private func saveGossip() {
+    private func saveGossip(force: Bool = false) {
         let data = gossip.archive()
-        guard data != savedGossip else { return }
-        savedGossip = data
-        try? data.write(to: Self.gossipURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard force || data != savedGossip else { return }
+        do {
+            try data.write(to: Self.gossipURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            savedGossip = data
+        } catch {}
     }
 
     private func load() {
