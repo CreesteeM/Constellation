@@ -41,4 +41,18 @@
 | `Constellation/Group/GroupSheets.swift`, `Constellation/Messages/MessagesSheet.swift`, `Constellation/Recap/RecapSheet.swift` | asistat | Codex GPT-6 | Închidere explicită pentru sheet-uri, feedback la copierea invitației, chip-uri scrollabile și controale mai ușor de folosit |
 | `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | Comutator accesibil pentru ARKit Camera Assistance și fallback explicit pentru dispozitive/demo fără suport |
 | `Constellation/Finder/FinderView.swift`, `Constellation/Mesh/SimulatedFriends.swift` | asistat | Codex GPT-6 | Camera Assistance simulată în modul demo, rază extinsă pentru săgeată și marcaj vizibil DEMO |
+| `Constellation/Finder/FinderView.swift`, `Constellation/Mesh/SimulatedFriends.swift` | asistat | Codex GPT-6 | Săgeata direcțională simulată este afișată implicit la găsirea prietenilor; asistența cameră extinde raza de măsurare |
 | `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | Instrucțiuni UWB pentru ambele persoane; afișarea reciprocă a distanței și direcției |
+| `Constellation/Finder/NearbyFinder.swift`, `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | Camera Assistance pornește automat pe dispozitivele compatibile; explică alinierea UWB și revine la măsurarea distanței când AR nu pornește |
+| `Constellation/Finder/FinderView.swift`, `Constellation/Finder/FinderCameraPreview.swift` | asistat | Codex GPT-6 | Preview live VisionKit cu săgeată UWB animată și progres vizual către coleg |
+| `Constellation/Finder/FinderView.swift`, `Constellation/Finder/FinderCameraPreview.swift` | asistat | Codex GPT-6 | Ghid vizual pentru permisiunea camerei, gestionarea refuzului și deschiderea configurărilor |
+| `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | Eliminarea controlului separat de Camera Assistance; rămâne doar meniul camerei live |
+| `Constellation/Finder/NearbyFinder.swift`, `Constellation/Finder/FinderCameraPreview.swift` | asistat | Codex GPT-6 | Oprirea Camera Assistance UWB automate și reducerea scanării preview-ului la coduri QR pentru a evita conflictul camerei |
+| `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | HUD de cameră cu stări distincte pentru căutare, direcție fixată și apropiere de coleg |
+| `Constellation/Finder/NearbyFinder.swift` | asistat | Codex GPT-6 | Corectarea conversiei vectorului UWB în unghiul săgeții |
+| `Constellation/Messages/`, `Constellation/Core/Models.swift`, `Constellation/Mesh/Packet.swift` | asistat | Codex GPT-6 | Mesaje text libere cu limită de 80 de caractere, transportate criptat și afișate în conversație |
+| `Constellation/Map/MapScreen.swift` | asistat | Codex GPT-6 | Plasarea pinului prin atingerea hărții și listă de prieteni cu locație, acțiune de ghidare UWB și prieteni demo |
+| `Constellation/Core/ConstellationStore.swift`, `Constellation/Mesh/Packet.swift`, `ConstellationTests/MeshTests.swift` | asistat | Codex GPT-6 | Sincronizarea prin BLE a momentului de pornire și oprire a programului demo în constelație |
+| `Constellation/Map/SiteTerrain.swift` | asistat | Codex GPT-6 | Prima versiune de decor exterior a fost înlocuită cu geometrie OSM în rândul următor |
+| `Constellation/Map/SiteContextData.swift`, `Constellation/Map/SiteTerrain.swift`, `Constellation/Map/MapAboutSheet.swift` | asistat | Codex GPT-6 | Drumuri, clădiri, cale ferată, zone verzi, plajă, lac și coastă din Costinești proiectate din OpenStreetMap; stilizate cu paleta hărții, date ODbL 1.0, atribuire în Despre aplicație |
+| `SPEC.md` | asistat | Codex GPT-6 | Răspuns de prezentare despre rolul backend-ului într-un pilot cu NIBIRU |
