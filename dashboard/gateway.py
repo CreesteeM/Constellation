@@ -31,7 +31,7 @@ class Handler(SimpleHTTPRequestHandler):
         supplied = parse_qs(urlparse(self.path).query).get("token", [""])[0]
         if secrets.compare_digest(supplied, TOKEN):
             return True
-        self.send_error(403, "Token lipsă sau invalid")
+        self.send_error(403, "Forbidden", "Token lipsă sau invalid")  # status line must stay latin-1; Romanian text goes in the body
         return False
 
     def json_response(self, value, status=200):
