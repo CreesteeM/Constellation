@@ -39,7 +39,9 @@
   .sos .zone { font-weight: 700; }
   .sos .meta { color: var(--muted); font-size: 13px; }
   .pill { color: #000; font-weight: 700; font-size: 12px; padding: 2px 10px; border-radius: 999px; }
-  .medical { background: var(--danger); } .pierdut { background: #BCE7FF; } .pericol { background: #FFD268; }
+  .nesigur, .unsafe { background: #FFD268; }
+  .medical { background: var(--danger); } .pierdut, .lost { background: #BCE7FF; } .pericol { background: #FFD268; }
+  .sos-action { background: #262626; color: #fff; border: 1px solid #444; font-size: 12px; padding: 5px 10px; min-width: 0; }
   .empty { color: var(--muted); font-size: 14px; }
   .zone-row { margin-bottom: 14px; }
   .zone-row .row { display: flex; justify-content: space-between; margin-bottom: 6px; }
@@ -166,6 +168,28 @@ const SOS = [
 }));
 const ACTIVE_MIN = 30;
 const LABEL = { medical: "Medical", pierdut: "Pierdut", pericol: "Pericol" };
+LABEL.unsafe = "Ajutor staff";
+LABEL.lost = "Pierdut";
+let liveSOS = [];
+const tokenQuery = location.search;
+async function refreshLiveSOS() {
+  try {
+    const response = await fetch(`/v1/sos${tokenQuery}`, { cache: "no-store" });
+    if (response.ok) liveSOS = await response.json();
+  } catch { /* Dashboard opened without gateway or network. */ }
+}
+const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+function acknowledgeSOS(id) {
+  fetch(`/v1/sos/${encodeURIComponent(id)}/ack${tokenQuery}`, { method: "POST" }).then(refreshLiveSOS).then(update);
+}
+function livePixel(sos) {
+  if (typeof sos.lat !== "number" || typeof sos.lon !== "number") return null;
+  const mLon = 111320 * Math.cos(43.96105 * Math.PI / 180), mLat = 110574, t = 21.5 * Math.PI / 180;
+  const e = (sos.lon - 28.64530) * mLon, n = (sos.lat - 43.96105) * mLat;
+  const x = 3385 + (e * Math.cos(t) - n * Math.sin(t)) * 3.27;
+  const y = 1880 - (e * Math.sin(t) + n * Math.cos(t)) * 3.27;
+  return x >= 0 && x <= MAP.w && y >= 0 && y <= MAP.h ? [x, y] : null;
+}
 
 const $ = id => document.getElementById(id);
 const canvas = $("map"), ctx = canvas.getContext("2d");
@@ -190,12 +214,22 @@ function update() {
   const top = Object.entries(byZone).sort((a, b) => b[1] - a[1]).slice(0, 3), total = current.reduce((s, c) => s + c.count, 0) || 1;
   $("top").innerHTML = top.map(([z, n]) => `<div class="zone-row"><div class="row"><span>${z}</span><span class="num">${Math.round(n / total * 100)}%</span></div><div class="bar"><i style="width:${n / top[0][1] * 100}%"></i></div></div>`).join("") || `<p class="empty">Nicio celulă peste k.</p>`;
 
-  const seen = SOS.filter(s => s.t <= t).reverse();
-  $("sosList").innerHTML = seen.map(s => {
+  const seen = SOS.filter(s => s.t <= t).reverse().map(s => ({ ...s, live: false }));
+  const actual = liveSOS.slice().reverse().map(s => ({ ...s, live: true, kind: s.kind, zone: s.lat == null ? "Locație nepartajată" : "Poziție transmisă" }));
+  const rows = [...actual, ...seen];
+  $("sosList").innerHTML = rows.map(s => {
+    if (s.live) {
+      const received = s.receivedAt ? new Date(s.receivedAt) : new Date();
+      const mins = Math.max(0, Math.floor((Date.now() - received.getTime()) / 60000));
+      const active = s.status !== "preluată";
+      return `<div class="sos${active ? "" : " old"}"><div class="row"><span class="pill ${esc(s.kind)}">${esc(LABEL[s.kind] || "Cerere")}</span><span class="zone">${esc(s.zone)}</span></div>
+        <div class="meta"><span class="num">${received.toLocaleTimeString("ro-RO", { hour: "2-digit", minute: "2-digit" })}</span> • ${mins ? `acum ${mins} min` : "acum"} • ${Number(s.hops) || 0} salturi • ${active ? "așteaptă preluarea" : "preluată"} • reală</div>
+        ${active ? `<button class="sos-action" onclick="acknowledgeSOS('${esc(s.sosId)}')">Am preluat cererea</button>` : ""}</div>`;
+    }
     const ago = t - s.t, old = ago > ACTIVE_MIN;
-    return `<div class="sos${old ? " old" : ""}"><div class="row"><span class="pill ${s.kind}">${LABEL[s.kind]}</span><span class="zone">lângă ${s.zone}</span></div>
+    return `<div class="sos${old ? " old" : ""}"><div class="row"><span class="pill ${esc(s.kind)}">${esc(LABEL[s.kind])}</span><span class="zone">lângă ${esc(s.zone)}</span></div>
       <div class="meta"><span class="num">${clock(s.t)}</span> • ${ago ? `acum <span class="num">${ago}</span> min` : "acum"} • <span class="num">${s.hops}</span> ${s.hops === 1 ? "salt" : "salturi"} prin mesh • ${old ? "rezolvat" : "activ"} • simulat</div></div>`;
-  }).join("") || `<p class="empty">Niciun SOS. Toată lumea e pe orbită.</p>`;
+  }).join("") || `<p class="empty">Nu sunt cereri de ajutor în acest moment.</p>`;
   render();
 }
 
@@ -211,6 +245,13 @@ function render(now = performance.now()) {
   ctx.fillStyle = "rgba(0,0,0,.8)"; ctx.fillRect(0, 0, MAP.w, MAP.h);
   ctx.drawImage(heat, 0, 0, MAP.w, MAP.h);
   const pulse = reduceMotion ? .5 : (Math.sin(now / 300) + 1) / 2;
+  const realMarkers = liveSOS.filter(s => s.status !== "preluată").map(livePixel).filter(Boolean);
+  for (const at of realMarkers) {
+    ctx.beginPath(); ctx.arc(at[0], at[1], 40 + pulse * 40, 0, 7);
+    ctx.fillStyle = `rgba(255,106,106,${.35 * (1 - pulse)})`; ctx.fill();
+    ctx.beginPath(); ctx.arc(at[0], at[1], 22, 0, 7);
+    ctx.fillStyle = "#FF6A6A"; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = "#000"; ctx.stroke();
+  }
   for (const sos of SOS.filter(x => x.t <= t && t - x.t <= ACTIVE_MIN)) {
     ctx.beginPath(); ctx.arc(sos.at[0], sos.at[1], 40 + pulse * 40, 0, 7);
     ctx.fillStyle = `rgba(255,106,106,${.35 * (1 - pulse)})`; ctx.fill();
@@ -236,6 +277,8 @@ for (const tt of [0, 300, 600]) for (const kk of [1, 5, 20])
   console.assert(visible(cells(tt), kk).every(c => c.count >= kk), `k=${kk} leaked at t=${tt}`);
 
 update();
+refreshLiveSOS().then(update);
+setInterval(() => refreshLiveSOS().then(update), 5000);
 requestAnimationFrame(loop);
 </script>
 </body>

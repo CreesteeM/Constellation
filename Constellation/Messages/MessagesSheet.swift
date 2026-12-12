@@ -4,6 +4,7 @@ import SwiftUI
 struct MessagesSheet: View {
     @Environment(ConstellationStore.self) private var store
     @Binding var recipient: UUID?
+    @State private var showSOS = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,6 +22,15 @@ struct MessagesSheet: View {
                 }
             }
             .padding(Nibiru.Space.xl)
+
+            Button { showSOS = true } label: {
+                Label("Cere ajutorul personalului", systemImage: "cross.case.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Color(red: 0.78, green: 0.08, blue: 0.22), in: .capsule)
+            }
+            .padding(.horizontal, Nibiru.Space.l)
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -54,6 +64,7 @@ struct MessagesSheet: View {
         .presentationDetents([.large])
         .onAppear { store.markMessagesRead() }
         .onChange(of: store.messages.count) { store.markMessagesRead() }
+        .sheet(isPresented: $showSOS) { SOSRequestSheet() }
     }
 
     @ViewBuilder

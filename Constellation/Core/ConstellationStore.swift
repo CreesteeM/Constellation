@@ -10,6 +10,8 @@ final class ConstellationStore {
     private(set) var group: GroupInfo?
     private(set) var members: [UUID: Member] = [:]
     private(set) var messages: [ChatMessage] = []
+    private(set) var sosRequests: [SOSRequest] = []
+    private(set) var sosGatewayURL = UserDefaults.standard.string(forKey: "sosGatewayURL") ?? ""
     private(set) var delivered: [UUID: Set<UUID>] = [:]     // messageId → members who acked
     private(set) var meetingPoint: MeetingPoint?
     private(set) var myFix: Fix?
@@ -110,6 +112,22 @@ final class ConstellationStore {
         originate(.msg(msg))
         sim?.react(to: msg)
         save()
+    }
+
+    func setSOSGatewayURL(_ value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        sosGatewayURL = trimmed
+        UserDefaults.standard.set(trimmed, forKey: "sosGatewayURL")
+    }
+
+    func requestStaffHelp(_ kind: SOSKind, shareLocation: Bool = false) {
+        guard let me else { return }
+        let fix = shareLocation ? myFix : nil
+        let request = SOSRequest(id: UUID(), from: me.id, kind: kind,
+                                 lat: fix?.lat, lon: fix?.lon, timestamp: .now)
+        sosRequests.append(request)
+        originate(.sos(request))
+        uploadSOS(request)
     }
 
     func setMeetingPoint(lat: Double, lon: Double, label: String) {
@@ -220,6 +238,7 @@ final class ConstellationStore {
             }
         }
         if tick % 12 == 0 { gossip.prune() }
+        if tick % 2 == 0 { refreshSOSAcknowledgements() }
         syncLiveActivity(force: false)
     }
 
@@ -325,7 +344,60 @@ final class ConstellationStore {
             if finder.peer != from { incomingFinder = from }
             finder.receive(token: token, from: from)
             if incomingFinder == from { notify(title: name(of: from), body: "\(name(of: from)) te caută — deschide ca să vă găsiți") }
+
+        case let .sos(request):
+            guard !sosRequests.contains(where: { $0.id == request.id }) else { return }
+            var received = request
+            received.hops = p.hops
+            received.status = .received
+            sosRequests.append(received)
+            uploadSOS(received)
+            notify(title: "Cerere pentru personal", body: request.kind.title)
         }
+    }
+
+    private func uploadSOS(_ request: SOSRequest) {
+        guard !sosGatewayURL.isEmpty, var components = URLComponents(string: sosGatewayURL),
+              components.scheme == "http" || components.scheme == "https",
+              let base = components.url else { return }
+        components.path = "/" + base.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        components.path += components.path == "/" ? "v1/sos" : "/v1/sos"
+        guard let url = components.url else { return }
+        struct Body: Encodable {
+            let sosId: UUID; let kind: String; let lat: Double?; let lon: Double?
+            let timestamp: Date; let hops: Int
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body = Body(sosId: request.id, kind: request.kind.rawValue,
+                        lat: request.lat, lon: request.lon, timestamp: request.timestamp, hops: request.hops)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        req.httpBody = try? encoder.encode(body)
+        Task { _ = try? await URLSession.shared.data(for: req) }
+    }
+
+    private func refreshSOSAcknowledgements() {
+        guard !sosGatewayURL.isEmpty, let components = URLComponents(string: sosGatewayURL),
+              let base = components.url else { return }
+        var urlParts = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        urlParts?.path = "/v1/sos"
+        guard let url = urlParts?.url else { return }
+        Task { [weak self] in
+            guard let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let decoded = try? JSONDecoder().decode([GatewaySOS].self, from: data) else { return }
+            for entry in decoded where entry.status == "preluată" {
+                guard let index = self?.sosRequests.firstIndex(where: { $0.id.uuidString == entry.sosId }) else { continue }
+                self?.sosRequests[index].status = .acknowledged
+            }
+        }
+    }
+
+    private struct GatewaySOS: Decodable {
+        let sosId: String
+        let status: String
     }
 
     private func updateRSSI(eph: Data, rssi: Double) {

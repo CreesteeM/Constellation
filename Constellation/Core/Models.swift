@@ -90,6 +90,32 @@ nonisolated struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var hops: Int = 0
 }
 
+/// A short-lived request for event staff. It is not an emergency service.
+nonisolated enum SOSKind: String, Codable, CaseIterable, Sendable {
+    case medical, lost, unsafe
+
+    var title: String {
+        switch self {
+        case .medical: "Am nevoie de ajutor medical"
+        case .lost: "M-am pierdut de grup"
+        case .unsafe: "Am nevoie de ajutorul personalului"
+        }
+    }
+}
+
+nonisolated struct SOSRequest: Codable, Identifiable, Hashable, Sendable {
+    var id: UUID
+    var from: UUID
+    var kind: SOSKind
+    var lat: Double?
+    var lon: Double?
+    var timestamp: Date
+    var hops: Int = 0
+    var status: SOSStatus = .pending
+}
+
+nonisolated enum SOSStatus: String, Codable, Sendable { case pending, received, acknowledged }
+
 nonisolated struct GroupInfo: Codable, Hashable, Sendable {
     var id: UUID
     var key: Data          // 32 B
