@@ -3,7 +3,7 @@ import Foundation
 /// Wire format (SPEC §6.3):
 /// [ver 1][type 1][ttl 1][ts 4][packetId 16][groupTag 8][senderEphemeralId 8][payload = ChaChaPoly combined]
 nonisolated enum PacketType: UInt8, Sendable {
-    case loc = 1, msg, meet, ack, niTok, sos, demo
+    case loc = 1, msg, meet, ack, niTok, sos, demo, rsvp
 
     var initialTTL: UInt8 { self == .loc ? 4 : 7 }
 
@@ -11,7 +11,7 @@ nonisolated enum PacketType: UInt8, Sendable {
     var lifetime: TimeInterval {
         switch self {
         case .loc: 30 * 60
-        case .msg, .meet, .ack, .demo: 6 * 3600
+        case .msg, .meet, .ack, .demo, .rsvp: 6 * 3600
         case .niTok: 120
         case .sos: 2 * 3600
         }
@@ -73,6 +73,8 @@ nonisolated enum Payload: Equatable, Sendable {
     case niTok(from: UUID, to: UUID, token: Data)
     case sos(SOSRequest)
     case demoSchedule(anchor: Date?)
+    /// Answer to the current meeting point, identified by its timestamp.
+    case rsvp(point: Date, by: UUID, going: Bool)
 
     var type: PacketType {
         switch self {
@@ -83,6 +85,7 @@ nonisolated enum Payload: Equatable, Sendable {
         case .niTok: .niTok
         case .sos: .sos
         case .demoSchedule: .demo
+        case .rsvp: .rsvp
         }
     }
 
@@ -102,6 +105,8 @@ nonisolated enum Payload: Equatable, Sendable {
             }
         case let .meet(p):
             w.double(p.lat); w.double(p.lon); w.string(p.label); w.uuid(p.setBy); w.date(p.timestamp)
+            w.u8(p.at == nil ? 0 : 1)
+            if let at = p.at { w.date(at) }
         case let .ack(mid, by):
             w.uuid(mid); w.uuid(by)
         case let .niTok(from, to, token):
@@ -114,6 +119,8 @@ nonisolated enum Payload: Equatable, Sendable {
         case let .demoSchedule(anchor):
             w.u8(anchor == nil ? 0 : 1)
             if let anchor { w.date(anchor) }
+        case let .rsvp(point, by, going):
+            w.date(point); w.uuid(by); w.u8(going ? 1 : 0)
         }
         return w.data
     }
@@ -141,7 +148,12 @@ nonisolated enum Payload: Equatable, Sendable {
         case .meet:
             guard let lat = r.double(), let lon = r.double(), let label = r.string(),
                   let by = r.uuid(), let ts = r.date() else { return nil }
-            return .meet(MeetingPoint(lat: lat, lon: lon, label: label, setBy: by, timestamp: ts))
+            var at: Date?
+            if let hasAt = r.u8() {                    // optional trailer: older pins have no time
+                guard hasAt <= 1 else { return nil }
+                if hasAt == 1 { guard let t = r.date() else { return nil }; at = t }
+            }
+            return .meet(MeetingPoint(lat: lat, lon: lon, label: label, setBy: by, timestamp: ts, at: at))
         case .ack:
             guard let mid = r.uuid(), let by = r.uuid() else { return nil }
             return .ack(messageId: mid, by: by)
@@ -163,6 +175,9 @@ nonisolated enum Payload: Equatable, Sendable {
             if enabled == 0 { return .demoSchedule(anchor: nil) }
             guard let timestamp = r.date() else { return nil }
             return .demoSchedule(anchor: timestamp)
+        case .rsvp:
+            guard let point = r.date(), let by = r.uuid(), let going = r.u8(), going <= 1 else { return nil }
+            return .rsvp(point: point, by: by, going: going == 1)
         }
     }
 }

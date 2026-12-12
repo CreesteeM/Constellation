@@ -15,6 +15,9 @@ final class BLEMesh: NSObject {
     static let minConnectRSSI = -92
     static let reconnectInterval: TimeInterval = 15
     static let maxPeers = 6
+    static let linkTimeout: TimeInterval = 8      // connect + discovery + hello must finish within this
+    static let rescanInterval = 15                // seconds; scan without duplicates, restart to re-see peers
+    static let maxInFlight = 24                   // frames awaiting a write response before we shed non-essential ones
 
     /// Raw packet bytes from a neighbour.
     var onPacket: ((Data) -> Void)?
@@ -36,6 +39,7 @@ final class BLEMesh: NSObject {
         var inbox: CBCharacteristic?
         var hello: Data?
         var rssi: Double?
+        var inFlight = 0
         var ready: Bool { inbox != nil && hello != nil }
     }
     private var peers: [UUID: Peer] = [:]
@@ -43,6 +47,7 @@ final class BLEMesh: NSObject {
     private var reassembly: [String: (parts: [Int: Data], count: Int, at: Date)] = [:]
     private var nextMsgId: UInt16 = .random(in: 0 ... .max)
     private var rssiTimer: Timer?
+    private var ticks = 0
     private(set) var isRunning = false
 
     var connectedCount: Int { peers.values.filter(\.ready).count }
@@ -50,23 +55,28 @@ final class BLEMesh: NSObject {
     func start() {
         guard !isRunning else { return }
         isRunning = true
-        central = CBCentralManager(delegate: self, queue: nil)
-        peripheralManager = CBPeripheralManager(delegate: self, queue: nil)
+        // State restoration (SPEC §6.4): iOS relaunches us in the background for BLE events
+        // after it killed the app, and hands back the connections it kept alive.
+        central = CBCentralManager(delegate: self, queue: nil,
+                                   options: [CBCentralManagerOptionRestoreIdentifierKey: "constellation.central"])
+        peripheralManager = CBPeripheralManager(delegate: self, queue: nil,
+                                                options: [CBPeripheralManagerOptionRestoreIdentifierKey: "constellation.peripheral"])
         rssiTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollRSSI() }
         }
     }
 
-    /// Sends to every ready neighbour.
-    func broadcast(_ data: Data) {
-        for id in peers.keys { send(data, to: id) }
+    /// Sends to every ready neighbour. Non-essential data (strangers' relays) is shed on congested links.
+    func broadcast(_ data: Data, essential: Bool = true) {
+        for id in peers.keys { send(data, to: id, essential: essential) }
     }
 
-    func send(_ data: Data, to id: UUID) {
+    func send(_ data: Data, to id: UUID, essential: Bool = true) {
         guard let peer = peers[id], let ch = peer.inbox, peer.peripheral.state == .connected else { return }
         let chunk = max(20, peer.peripheral.maximumWriteValueLength(for: .withoutResponse) - 4)
         let count = max(1, Int(ceil(Double(data.count) / Double(chunk))))
-        guard count < 256 else { return }
+        guard count < 256, essential || peer.inFlight < Self.maxInFlight else { return }
+        peers[id]?.inFlight += count
         nextMsgId &+= 1
         for i in 0 ..< count {
             var frame = Data()
@@ -79,13 +89,18 @@ final class BLEMesh: NSObject {
 
     // MARK: - Private
 
+    /// No duplicates: in a crowd, duplicate reports would flood the main thread with hundreds of
+    /// callbacks a second. Restarting the scan lets peers we turned away be reported again.
     private func startScanning() {
         guard central.state == .poweredOn else { return }
+        central.stopScan()
         central.scanForPeripherals(withServices: [Self.serviceUUID],
-                                   options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+                                   options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
     }
 
     private func pollRSSI() {
+        ticks += 1
+        if ticks % Self.rescanInterval == 0 { startScanning() }
         for p in peers.values where p.peripheral.state == .connected { p.peripheral.readRSSI() }
         let cutoff = Date.now.addingTimeInterval(-15)
         reassembly = reassembly.filter { $0.value.at > cutoff }
@@ -116,7 +131,20 @@ final class BLEMesh: NSObject {
 
 extension BLEMesh: @MainActor CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        if central.state == .poweredOn { startScanning() } else { peers.removeAll(); peersChanged() }
+        guard central.state == .poweredOn else { peers.removeAll(); peersChanged(); return }
+        // Restored links: redo the GATT handshake on those still up, forget the rest.
+        for (id, p) in peers where p.inbox == nil || p.hello == nil {
+            if p.peripheral.state == .connected { p.peripheral.discoverServices([Self.serviceUUID]) }
+            else if p.peripheral.state != .connecting { peers[id] = nil }
+        }
+        startScanning()
+    }
+
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        for p in dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? [] {
+            p.delegate = self
+            peers[p.identifier] = Peer(peripheral: p)
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
@@ -129,6 +157,14 @@ extension BLEMesh: @MainActor CBCentralManagerDelegate {
         lastAttempt[id] = .now
         peers[id] = Peer(peripheral: peripheral)
         central.connect(peripheral)
+        // CoreBluetooth never times out a connect, and a peer can stall before `hello`:
+        // without this, dead attempts fill all `maxPeers` slots in a churning crowd.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.linkTimeout))
+            guard let self, let peer = self.peers[id], !peer.ready else { return }
+            self.peers[id] = nil
+            central.cancelPeripheralConnection(peripheral)
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -173,6 +209,10 @@ extension BLEMesh: @MainActor CBPeripheralDelegate {
         }
     }
 
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        if let n = peers[peripheral.identifier]?.inFlight, n > 0 { peers[peripheral.identifier]?.inFlight = n - 1 }
+    }
+
     func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
         let id = peripheral.identifier
         guard error == nil, RSSI.intValue != 127, let hello = peers[id]?.hello else { return }
@@ -199,6 +239,10 @@ extension BLEMesh: @MainActor CBPeripheralManagerDelegate {
         peripheral.removeAllServices()
         peripheral.add(service)
     }
+
+    /// Required with a restore identifier. Nothing to adopt: `DidUpdateState` rebuilds the
+    /// service (we need fresh `CBMutableCharacteristic` references) and restarts advertising.
+    func peripheralManager(_ peripheral: CBPeripheralManager, willRestoreState dict: [String: Any]) {}
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
         guard error == nil else { return }

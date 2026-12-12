@@ -56,6 +56,7 @@ final class SimulatedFriends {
             MainActor.assumeIsolated { self?.step() }
         }
         for f in friends.values { sendLocation(f) }
+        proposeSoon()
     }
 
     func stop() {
@@ -86,6 +87,24 @@ final class SimulatedFriends {
     /// Mihai heads to a new meeting point.
     func meetingPointChanged(_ p: MeetingPoint) {
         friends[Self.mihaiId]?.target = SiteMap.point(lat: p.lat, lon: p.lon)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, let f = self.friends[Self.mihaiId] else { return }
+            self.send(.rsvp(point: p.timestamp, by: f.id, going: true), from: f)
+        }
+    }
+
+    /// Demo: Mihai proposes the Ferris wheel in 15 min, so the proposal pop-up shows on one phone.
+    private func proposeSoon() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard let self, self.timer != nil, let f = self.friends[Self.mihaiId] else { return }
+            let wheel = SiteMap.poi("Roata panoramică")
+            let c = SiteMap.coordinate(wheel)
+            self.friends[f.id]?.target = wheel
+            self.send(.meet(MeetingPoint(lat: c.latitude, lon: c.longitude, label: "La roata mare", setBy: f.id,
+                                         timestamp: Self.now(), at: Self.now().addingTimeInterval(15 * 60))), from: f)
+        }
     }
 
     /// "Găsește-l" on a simulated friend: they walk towards me; the UWB arrow is simulated.

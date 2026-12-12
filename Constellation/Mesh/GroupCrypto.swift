@@ -39,10 +39,14 @@ nonisolated struct GroupCrypto: Sendable {
         return p
     }
 
+    /// Cheap header check (no decryption): is this packet tagged for our group?
+    func owns(_ p: Packet, now: Date = .now) -> Bool {
+        acceptedTags(now: p.date).contains(p.groupTag) || acceptedTags(now: now).contains(p.groupTag)
+    }
+
     /// Decrypts a packet if it belongs to this group.
     func open(_ p: Packet, now: Date = .now) -> Payload? {
-        guard acceptedTags(now: p.date).contains(p.groupTag) || acceptedTags(now: now).contains(p.groupTag),
-              let plain = try? open(p.payload, aad: p.aad) else { return nil }
+        guard owns(p, now: now), let plain = try? open(p.payload, aad: p.aad) else { return nil }
         return Payload.decode(p.type, plain)
     }
 }
