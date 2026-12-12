@@ -69,8 +69,11 @@ struct JoinSheet: View {
     @State private var pasted = ""
     @State private var error: String?
     @State private var cameraExplained = false
+    @State private var cameraUnavailable = false
 
-    private var scannerReady: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
+    // `isAvailable` is false until camera access is granted, so gating on it prevents
+    // the first-time scanner presentation that triggers Apple's permission prompt.
+    private var scannerSupported: Bool { DataScannerViewController.isSupported }
 
     var body: some View {
         VStack(spacing: Nibiru.Space.l) {
@@ -82,13 +85,20 @@ struct JoinSheet: View {
                     .frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: .circle)
                     .accessibilityLabel("Închide scanarea")
             }.padding(.top, Nibiru.Space.xl)
-            if scannerReady {
+            if scannerSupported {
                 if cameraExplained {
-                    QRScanner { code in
+                    QRScanner(onCode: { code in
                         if let info = GroupInfo(joinURL: code) { onJoin(info) } else { error = "Codul ăsta nu e o constelație." }
-                    }
+                    }, onUnavailable: {
+                        cameraUnavailable = true
+                        error = "Accesul la cameră nu este disponibil. Activează-l în Configurări sau lipește codul primit."
+                    })
                     .clipShape(.rect(cornerRadius: Nibiru.Radius.base))
                     .frame(maxHeight: 380)
+                    if cameraUnavailable {
+                        Text("Lipește codul primit mai jos pentru a continua.")
+                            .font(.footnote).foregroundStyle(Nibiru.textMuted)
+                    }
                 } else {
                     NibiruCard {
                         VStack(spacing: Nibiru.Space.m) {
@@ -138,24 +148,30 @@ struct JoinSheet: View {
 /// VisionKit QR scanner: accepts the first valid code.
 struct QRScanner: UIViewControllerRepresentable {
     let onCode: (String) -> Void
+    let onUnavailable: () -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let vc = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
                                            qualityLevel: .balanced, recognizesMultipleItems: false,
                                            isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: true)
         vc.delegate = context.coordinator
-        try? vc.startScanning()
+        do { try vc.startScanning() }
+        catch { context.coordinator.onUnavailable() }
         return vc
     }
 
     func updateUIViewController(_ vc: DataScannerViewController, context: Context) {}
 
-    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
+    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode, onUnavailable: onUnavailable) }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let onCode: (String) -> Void
+        let onUnavailable: () -> Void
         private var done = false
-        init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
+        init(onCode: @escaping (String) -> Void, onUnavailable: @escaping () -> Void) {
+            self.onCode = onCode
+            self.onUnavailable = onUnavailable
+        }
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
             for item in items {
