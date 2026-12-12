@@ -32,7 +32,7 @@ struct MemberSheet: View {
             GlassEffectContainer(spacing: Nibiru.Space.m) {
                 HStack(spacing: Nibiru.Space.m) {
                     Button("Trimite mesaj", systemImage: "message.fill", action: onMessage).buttonStyle(.nibiruGlass)
-                    Button("Găsește-l", systemImage: "location.north.fill", action: onFind).buttonStyle(.nibiruPink)
+                    Button("Găsește", systemImage: "location.north.fill", action: onFind).buttonStyle(.nibiruPink)
                 }
             }
         }

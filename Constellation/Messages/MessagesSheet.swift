@@ -73,8 +73,12 @@ struct MessagesSheet: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 11)
                     .background(Nibiru.card, in: .rect(cornerRadius: Nibiru.Radius.base))
+                    .submitLabel(.send)
+                    .onSubmit { store.send(text: draft, to: recipient); draft = "" }
                     .onChange(of: draft) { _, value in
-                        if value.count > 80 { draft = String(value.prefix(80)) }
+                        // A pasted newline would break the bubble: Return sends instead (onSubmit).
+                        if value.contains("\n") { draft = value.replacingOccurrences(of: "\n", with: " ") }
+                        else if value.count > 80 { draft = String(value.prefix(80)) }
                     }
                 Button("Trimite", systemImage: "arrow.up") {
                     store.send(text: draft, to: recipient)
