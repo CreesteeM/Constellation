@@ -95,7 +95,7 @@ struct MapScreen: View {
     private func mapLayer(_ size: CGSize) -> some View {
         let t = MapTransform(view: size, zoom: zoom, offset: offset)
         return ZStack {
-            Color(hex: 0x18231E) // fallback; SiteTerrain paints the illustrated surroundings over it
+            Color(hex: 0x0B0710) // fallback; SiteTerrain paints the illustrated surroundings over it
             siteArtwork(t, avoid: Array(chrome.values) + starRects(t))
             TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
                 Canvas { ctx, _ in
@@ -169,7 +169,7 @@ struct MapScreen: View {
                     baseOffset = offset
                     pinchAnchorSitePoint = nil
                 }))
-        .onAppear { viewSize = size; recenter() }
+        .onAppear { viewSize = size; startFrame() }
         .onChange(of: size) { viewSize = size }
     }
 
@@ -330,6 +330,7 @@ struct MapScreen: View {
     static let maxZoom: CGFloat = 2.5               // past this the illustration turns into blobs
     static let minZoom: CGFloat = 0.2
     static let minFrameMeters = 220.0               // recenter never zooms in tighter than this span
+    static let meFrameMeters = 110.0                // start / recenter button: span shown around me
 
     /// Frames me and every friend on the map (at least `minFrameMeters` wide); with no fix on site, the festival grounds.
     private func recenter() {
@@ -343,15 +344,28 @@ struct MapScreen: View {
         frame(box)
     }
 
-    /// Fits a site rect into the part of the screen the glass chrome leaves free.
+    /// First view and the recenter button, zoomed in: around me when I'm on site, otherwise the festival filling the screen height.
+    private func startFrame() {
+        guard viewSize != .zero else { return }
+        if let f = store.myFix, SiteMap.contains(f) {
+            let p = SiteMap.point(f), span = Self.meFrameMeters * SiteMap.pxPerMeter
+            frame(CGRect(x: p.x - span / 2, y: p.y - span / 2, width: span, height: span), padding: CGSize(width: 24, height: 24))
+        } else {
+            frame(SiteMap.siteRect, padding: .zero, fill: true)
+        }
+    }
+
+    /// Fits a site rect into the part of the screen the glass chrome leaves free
+    /// (`fill`: covers it instead, cropping the longer side).
     /// Default padding leaves room for the name pills under the stars.
-    private func frame(_ rect: CGRect, padding: CGSize = CGSize(width: 84, height: 56)) {
+    private func frame(_ rect: CGRect, padding: CGSize = CGSize(width: 84, height: 56), fill: Bool = false) {
         let top = chrome["top"]?.maxY ?? 120
         let bottom = chrome["bottom"]?.minY ?? viewSize.height - 180
         let right = chrome["tools"]?.minX ?? viewSize.width - 72
         let free = CGRect(x: 0, y: top, width: right, height: bottom - top)
             .insetBy(dx: padding.width, dy: padding.height)
-        let fitK = min(free.width / max(rect.width, 1), free.height / max(rect.height, 1))
+        let kx = free.width / max(rect.width, 1), ky = free.height / max(rect.height, 1)
+        let fitK = fill ? max(kx, ky) : min(kx, ky)
         zoom = min(Self.maxZoom, max(Self.minZoom, fitK / MapTransform(view: viewSize, zoom: 1, offset: .zero).k))
         baseZoom = zoom
         let p = MapTransform(view: viewSize, zoom: zoom, offset: .zero).screen(CGPoint(x: rect.midX, y: rect.midY))
@@ -411,7 +425,7 @@ struct MapScreen: View {
     private var toolbar: some View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
-                toolButton("location.fill", label: "Recentrează harta") { withAnimation(.spring(response: 0.48, dampingFraction: 0.78)) { recenter() } }
+                toolButton("location.fill", label: "Recentrează harta") { withAnimation(.spring(response: 0.48, dampingFraction: 0.78)) { startFrame() } }
                 toolButton("mappin.and.ellipse", label: "Pune punct de întâlnire") {
                     pinSitePoint = MapTransform(view: viewSize, zoom: zoom, offset: offset)
                         .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2))
