@@ -18,12 +18,22 @@
   h1 { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
   h2 { font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--muted); margin-bottom: 12px; }
   .badge { background: var(--pink); color: #000; font-weight: 700; font-size: 12px; padding: 4px 12px; border-radius: 999px; }
+  .live-status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .live-status i { width: 8px; height: 8px; display: inline-block; border-radius: 50%; background: #777; }
+  .live-status.connected i { background: #65D69A; box-shadow: 0 0 10px #65D69A88; }
+  .live-status.error i { background: var(--danger); }
   header .stat { margin-left: auto; color: var(--muted); font-size: 14px; }
   header .stat b { color: #fff; font-size: 20px; }
   main { flex: 1; display: grid; grid-template-columns: 7fr 3fr; min-height: 0; }
   #mapcol { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--sep); }
   #mapwrap { flex: 1; position: relative; min-height: 0; }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .map-focus { position: absolute; z-index: 1; left: 16px; top: 16px; display: none; align-items: center; gap: 12px; max-width: min(460px, calc(100% - 32px)); padding: 10px 12px; border: 1px solid #FFA0D177; border-radius: 14px; background: #101010ee; box-shadow: 0 8px 24px #0009; }
+  .map-focus.visible { display: flex; }
+  .map-focus div { min-width: 0; }
+  .map-focus b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .map-focus small { display: block; color: var(--muted); }
+  .map-focus button { min-width: 0; padding: 6px 10px; white-space: nowrap; font-size: 12px; }
   .controls { display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: var(--surface); border-top: 1px solid var(--sep); flex-wrap: wrap; }
   .controls label { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; }
   .controls label b { color: #fff; min-width: 48px; font-size: 18px; }
@@ -42,22 +52,53 @@
   .nesigur, .unsafe { background: #FFD268; }
   .medical { background: var(--danger); } .pierdut, .lost { background: #BCE7FF; } .pericol { background: #FFD268; }
   .sos-action { background: #262626; color: #fff; border: 1px solid #444; font-size: 12px; padding: 5px 10px; min-width: 0; }
+  .sos-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .sos-head h2 { margin: 0; }
+  .sos-filter { background: #171717; color: #fff; border: 1px solid #383838; border-radius: 999px; padding: 7px 10px; font: inherit; font-size: 12px; }
+  .sos-count { display: inline-flex; justify-content: center; align-items: center; min-width: 22px; height: 22px; border-radius: 50%; background: #3a2024; color: #FF9B9B; font-size: 12px; font-weight: 800; }
+  .sos.live { border: 1px solid #8B3D49; }
+  .sos.simulated { border: 1px solid #303030; }
+  .sos[data-focus-key] { cursor: pointer; }
+  .sos.selected { border-color: var(--pink); box-shadow: 0 0 0 1px #FFA0D155; }
   .empty { color: var(--muted); font-size: 14px; }
   .zone-row { margin-bottom: 14px; }
   .zone-row .row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .zone-trend { font-size: 12px; font-weight: 700; margin-left: 8px; }
+  .zone-trend.up { color: #FF9B9B; }
+  .zone-trend.down { color: #65D69A; }
+  .zone-trend.steady { color: var(--muted); }
   .bar { height: 8px; border-radius: 999px; background: var(--sep); overflow: hidden; }
   .bar i { display: block; height: 100%; background: linear-gradient(90deg, #F8A7D3, #DB2475); border-radius: 999px; }
+  @media (max-width: 850px) {
+    body { height: auto; min-height: 100vh; overflow: auto; }
+    header { padding: 12px 16px; flex-wrap: wrap; gap: 10px; }
+    header .stat { margin-left: 0; width: 100%; }
+    main { grid-template-columns: 1fr; }
+    #mapwrap { height: min(62vh, 620px); min-height: 340px; }
+    #mapcol { border-right: 0; }
+    aside { padding: 20px 16px; gap: 24px; }
+    .controls { gap: 14px; padding: 12px 16px; }
+    #hour { width: min(42vw, 260px); }
+    .privacy { padding: 0 16px 12px; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>NIBIRU • DISPECERAT</h1>
   <span class="badge">DATE SIMULATE</span>
+  <span class="live-status" id="gatewayStatus" role="status" aria-live="polite"><i></i><span>Gateway neconectat</span></span>
   <div class="stat">Dispozitive anonime pe hartă: <b class="num" id="devices">0</b></div>
 </header>
 <main>
   <section id="mapcol">
-    <div id="mapwrap"><canvas id="map"></canvas></div>
+    <div id="mapwrap">
+      <canvas id="map"></canvas>
+      <div class="map-focus" id="mapFocus" role="status" aria-live="polite">
+        <div><b id="focusTitle"></b><small id="focusDetail"></small></div>
+        <button id="clearFocus">Toată harta</button>
+      </div>
+    </div>
     <div class="controls">
       <button id="play">Pauză</button>
       <label>Ora <input id="hour" type="range" min="0" max="600" step="5" value="0"> <b class="num" id="hourOut">18:00</b></label>
@@ -66,7 +107,12 @@
     <p class="privacy">Celule de 30 m • bucket-uri de 5 min • fără trasee • celulele cu mai puțin de <span class="num" id="kOut2">5</span> dispozitive sunt ascunse: <span class="num" id="hidden">0</span> acum</p>
   </section>
   <aside>
-    <div><h2>SOS</h2><div id="sosList"></div></div>
+    <div>
+      <div class="sos-head"><h2>SOS <span class="sos-count num" id="activeSOSCount">0</span></h2>
+        <select class="sos-filter" id="sosFilter" aria-label="Filtrează cererile SOS"><option value="active">Active</option><option value="all">Toate</option></select>
+      </div>
+      <div id="sosList" style="margin-top:12px"></div>
+    </div>
     <div><h2>TOP 3 ZONE AGLOMERATE</h2><div id="top"></div></div>
   </aside>
 </main>
@@ -82,7 +128,7 @@ const POIS = {
   "Acces rapid N": [1560, 427], "Acces rapid S": [3384, 1788],
 };
 
-// t = minutes since 18:00. Evening curve: entry wave, Arena peak at the headliner (DJ Snake, 00:00), exodus after 02:30.
+// t = minutes since 18:00. Evening curve: entry wave, Arena peak at the headliner (DJ Perigeu, 00:00), exodus after 02:30.
 const bell = (t, mid, width) => Math.exp(-((t - mid) ** 2) / (2 * width ** 2));
 const early = t => bell(t, 120, 150);
 const HOTSPOTS = [
@@ -175,12 +221,22 @@ const tokenQuery = location.search;
 async function refreshLiveSOS() {
   try {
     const response = await fetch(`/v1/sos${tokenQuery}`, { cache: "no-store" });
-    if (response.ok) liveSOS = await response.json();
-  } catch { /* Dashboard opened without gateway or network. */ }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    liveSOS = await response.json();
+    $("gatewayStatus").className = "live-status connected";
+    $("gatewayStatus").lastElementChild.textContent = "Gateway conectat · actualizat acum";
+    return true;
+  } catch {
+    $("gatewayStatus").className = "live-status error";
+    $("gatewayStatus").lastElementChild.textContent = "Gateway indisponibil · datele SOS pot fi vechi";
+    return false;
+  }
 }
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 function acknowledgeSOS(id) {
-  fetch(`/v1/sos/${encodeURIComponent(id)}/ack${tokenQuery}`, { method: "POST" }).then(refreshLiveSOS).then(update);
+  fetch(`/v1/sos/${encodeURIComponent(id)}/ack${tokenQuery}`, { method: "POST" })
+    .then(async response => { if (!response.ok) throw new Error("Cererea nu a putut fi preluată"); await refreshLiveSOS(); update(); })
+    .catch(() => { $("gatewayStatus").className = "live-status error"; $("gatewayStatus").lastElementChild.textContent = "Nu s-a putut confirma preluarea"; });
 }
 function livePixel(sos) {
   if (typeof sos.lat !== "number" || typeof sos.lon !== "number") return null;
@@ -198,7 +254,23 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const clock = t => { const m = (18 * 60 + t) % 1440; return `${String(m / 60 | 0).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 const nearest = (x, y) => Object.entries(POIS).reduce((b, [n, p]) => { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; return d < b.d ? { n, d } : b; }, { d: Infinity }).n;
 
-let t = 0, k = 5, current = [];
+let t = 0, k = 5, current = [], focusedSOS = null;
+
+function focusSOS(sos) {
+  const at = sos.live ? livePixel(sos) : sos.at;
+  focusedSOS = {
+    key: sos.live ? `live:${sos.sosId}` : `sim:${sos.t}`,
+    at,
+    title: sos.live ? (sos.lat == null ? "SOS · locație nepartajată" : `SOS · ${sos.kind}`) : `SOS simulat · ${LABEL[sos.kind]}`,
+    detail: sos.live ? `${Number(sos.hops) || 0} salturi · ${sos.status === "preluată" ? "preluată" : "activă"}` : `Lângă ${sos.zone} · ${sos.hops} ${sos.hops === 1 ? "salt" : "salturi"}`
+  };
+  $("mapFocus").classList.toggle("visible", Boolean(focusedSOS));
+  if (focusedSOS?.at) {
+    $("focusTitle").textContent = focusedSOS.title;
+    $("focusDetail").textContent = focusedSOS.detail;
+  }
+  update();
+}
 
 function update() {
   const all = cells(t);
@@ -209,27 +281,42 @@ function update() {
   $("hidden").textContent = all.length - current.length;
   $("devices").textContent = current.reduce((s, c) => s + c.count, 0).toLocaleString("ro-RO");
 
-  const byZone = {};
-  for (const c of current) { const z = nearest(c.x, c.y); byZone[z] = (byZone[z] || 0) + c.count; }
+  const totalsByZone = time => {
+    const totals = {};
+    for (const c of visible(cells(time), k)) { const z = nearest(c.x, c.y); totals[z] = (totals[z] || 0) + c.count; }
+    return totals;
+  };
+  const byZone = totalsByZone(t);
+  const previous = totalsByZone(Math.max(0, t - 5));
   const top = Object.entries(byZone).sort((a, b) => b[1] - a[1]).slice(0, 3), total = current.reduce((s, c) => s + c.count, 0) || 1;
-  $("top").innerHTML = top.map(([z, n]) => `<div class="zone-row"><div class="row"><span>${z}</span><span class="num">${Math.round(n / total * 100)}%</span></div><div class="bar"><i style="width:${n / top[0][1] * 100}%"></i></div></div>`).join("") || `<p class="empty">Nicio celulă peste k.</p>`;
+  $("top").innerHTML = top.map(([z, n]) => {
+    const before = previous[z] || 0, delta = n - before, pct = before ? Math.round(delta / before * 100) : (n ? 100 : 0);
+    const trend = delta > 0 ? "up" : delta < 0 ? "down" : "steady";
+    const label = delta > 0 ? `↑ +${pct}%` : delta < 0 ? `↓ ${pct}%` : "→ stabil";
+    return `<div class="zone-row"><div class="row"><span>${esc(z)} <span class="zone-trend ${trend}">${label}</span></span><span class="num">${Math.round(n / total * 100)}%</span></div><div class="bar"><i style="width:${n / top[0][1] * 100}%"></i></div></div>`;
+  }).join("") || `<p class="empty">Nicio celulă peste k.</p>`;
 
   const seen = SOS.filter(s => s.t <= t).reverse().map(s => ({ ...s, live: false }));
   const actual = liveSOS.slice().reverse().map(s => ({ ...s, live: true, kind: s.kind, zone: s.lat == null ? "Locație nepartajată" : "Poziție transmisă" }));
-  const rows = [...actual, ...seen];
+  const activeCount = liveSOS.filter(s => s.status !== "preluată").length + SOS.filter(s => s.t <= t && t - s.t <= ACTIVE_MIN).length;
+  $("activeSOSCount").textContent = activeCount;
+  const allRows = [...actual, ...seen];
+  const rows = $("sosFilter").value === "active" ? allRows.filter(s => s.live ? s.status !== "preluată" : t - s.t <= ACTIVE_MIN) : allRows;
   $("sosList").innerHTML = rows.map(s => {
     if (s.live) {
       const received = s.receivedAt ? new Date(s.receivedAt) : new Date();
       const mins = Math.max(0, Math.floor((Date.now() - received.getTime()) / 60000));
       const active = s.status !== "preluată";
-      return `<div class="sos${active ? "" : " old"}"><div class="row"><span class="pill ${esc(s.kind)}">${esc(LABEL[s.kind] || "Cerere")}</span><span class="zone">${esc(s.zone)}</span></div>
+      const focusKey = `live:${s.sosId}`;
+      return `<div class="sos live${active ? "" : " old"}${focusedSOS?.key === focusKey ? " selected" : ""}" data-focus-key="${esc(focusKey)}"><div class="row"><span class="pill ${esc(s.kind)}">${esc(LABEL[s.kind] || "Cerere")}</span><span class="zone">${esc(s.zone)}</span></div>
         <div class="meta"><span class="num">${received.toLocaleTimeString("ro-RO", { hour: "2-digit", minute: "2-digit" })}</span> • ${mins ? `acum ${mins} min` : "acum"} • ${Number(s.hops) || 0} salturi • ${active ? "așteaptă preluarea" : "preluată"} • reală</div>
-        ${active ? `<button class="sos-action" onclick="acknowledgeSOS('${esc(s.sosId)}')">Am preluat cererea</button>` : ""}</div>`;
+        ${active ? `<button class="sos-action" data-ack-sos="${esc(s.sosId)}">Am preluat cererea</button>` : ""}</div>`;
     }
     const ago = t - s.t, old = ago > ACTIVE_MIN;
-    return `<div class="sos${old ? " old" : ""}"><div class="row"><span class="pill ${esc(s.kind)}">${esc(LABEL[s.kind])}</span><span class="zone">lângă ${esc(s.zone)}</span></div>
+    const focusKey = `sim:${s.t}`;
+    return `<div class="sos simulated${old ? " old" : ""}${focusedSOS?.key === focusKey ? " selected" : ""}" data-focus-key="${focusKey}"><div class="row"><span class="pill ${esc(s.kind)}">${esc(LABEL[s.kind])}</span><span class="zone">lângă ${esc(s.zone)}</span></div>
       <div class="meta"><span class="num">${clock(s.t)}</span> • ${ago ? `acum <span class="num">${ago}</span> min` : "acum"} • <span class="num">${s.hops}</span> ${s.hops === 1 ? "salt" : "salturi"} prin mesh • ${old ? "rezolvat" : "activ"} • simulat</div></div>`;
-  }).join("") || `<p class="empty">Nu sunt cereri de ajutor în acest moment.</p>`;
+  }).join("") || `<p class="empty">${$("sosFilter").value === "active" ? "Nu sunt cereri active." : "Nu sunt cereri de ajutor în acest moment."}</p>`;
   render();
 }
 
@@ -237,10 +324,16 @@ function render(now = performance.now()) {
   const dpr = devicePixelRatio, W = canvas.clientWidth, H = canvas.clientHeight;
   if (canvas.width !== W * dpr || canvas.height !== H * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
   const pad = 60, vx = SITE.x - pad, vy = SITE.y - pad, vw = SITE.w + 2 * pad, vh = SITE.h + 2 * pad;
-  const s = Math.min(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  let s = Math.min(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  let tx = ox - vx * s, ty = oy - vy * s;
+  if (focusedSOS?.at) {
+    s *= 1.8;
+    tx = W / 2 - focusedSOS.at[0] * s;
+    ty = H / 2 - focusedSOS.at[1] * s;
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (ox - vx * s), dpr * (oy - vy * s));
+  ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * tx, dpr * ty);
   if (mapImg.complete && mapImg.naturalWidth) ctx.drawImage(mapImg, 0, 0, MAP.w, MAP.h);
   ctx.fillStyle = "rgba(0,0,0,.8)"; ctx.fillRect(0, 0, MAP.w, MAP.h);
   ctx.drawImage(heat, 0, 0, MAP.w, MAP.h);
@@ -258,6 +351,13 @@ function render(now = performance.now()) {
     ctx.beginPath(); ctx.arc(sos.at[0], sos.at[1], 22, 0, 7);
     ctx.fillStyle = "#FF6A6A"; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = "#000"; ctx.stroke();
   }
+  if (focusedSOS) {
+    const [x, y] = focusedSOS.at;
+    ctx.beginPath(); ctx.arc(x, y, 34, 0, 7);
+    ctx.lineWidth = 9; ctx.strokeStyle = "#FFA0D1"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 16, 0, 7);
+    ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = "#FF6A6A"; ctx.stroke();
+  }
 }
 
 let playing = !reduceMotion, last = 0;
@@ -270,6 +370,22 @@ $("play").textContent = playing ? "Pauză" : "Pornește";
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pauză" : "Pornește"; };
 $("hour").oninput = e => { t = +e.target.value; update(); };
 $("k").oninput = e => { k = +e.target.value; update(); };
+$("sosFilter").onchange = update;
+$("sosList").addEventListener("click", e => {
+  const button = e.target.closest("[data-ack-sos]");
+  if (button) { e.stopPropagation(); acknowledgeSOS(button.dataset.ackSos); return; }
+  const row = e.target.closest("[data-focus-key]");
+  if (!row) return;
+  const key = row.dataset.focusKey;
+  if (key.startsWith("live:")) {
+    const sos = liveSOS.find(item => `live:${item.sosId}` === key);
+    if (sos) focusSOS({ ...sos, live: true });
+  } else {
+    const sos = SOS.find(item => `sim:${item.t}` === key && item.t <= t);
+    if (sos) focusSOS({ ...sos, live: false });
+  }
+});
+$("clearFocus").onclick = () => { focusedSOS = null; $("mapFocus").classList.remove("visible"); update(); };
 addEventListener("resize", () => render());
 
 // Self-check (open the console): k-suppression never leaks a cell under k.
@@ -278,7 +394,7 @@ for (const tt of [0, 300, 600]) for (const kk of [1, 5, 20])
 
 update();
 refreshLiveSOS().then(update);
-setInterval(() => refreshLiveSOS().then(update), 5000);
+setInterval(async () => { if (await refreshLiveSOS()) update(); }, 5000);
 requestAnimationFrame(loop);
 </script>
 </body>

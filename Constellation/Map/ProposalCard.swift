@@ -1,76 +1,75 @@
 import SwiftUI
 
-/// "X propune" pop-up: a friend's meeting point with a time, answered with one tap (Vin / Nu vin).
-/// Answers from the rest of the group float underneath as tilted chips.
+/// "X propune" pop-up on Liquid Glass: a friend's meeting point with a time, answered with one tap.
+/// "Mai târziu" only closes the card: the point stays on the map and in the bottom card.
 struct ProposalOverlay: View {
     @Environment(ConstellationStore.self) private var store
     let point: MeetingPoint
 
     var body: some View {
-        let proposer = store.name(of: point.setBy)
-        let color = store.colorIndex(of: point.setBy)
-
         ZStack {
-            Color.black.opacity(0.55).ignoresSafeArea()
-                .onTapGesture { store.pendingProposal = nil }
+            Color.black.opacity(0.28).ignoresSafeArea()
+                .onTapGesture { later() }
                 .accessibilityLabel("Mai târziu")
                 .accessibilityAddTraits(.isButton)
-
-            VStack(spacing: Nibiru.Space.xl) {
-                HStack(alignment: .top, spacing: Nibiru.Space.m) {
-                    VStack(spacing: -6) {
-                        StarBadge(initial: proposer, colorIndex: color, isMe: true)
-                            .scaleEffect(2.1)
-                            .frame(width: 80, height: 80)
-                        Text(proposer)
-                            .font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
-                            .padding(.horizontal, 10).padding(.vertical, 3)
-                            .background(Nibiru.star(color), in: .rect(cornerRadius: 8))
-                            .rotationEffect(.degrees(-3))
-                    }
-                    Text("Hai \(point.label.lowercased())?!")
-                        .font(.system(size: 19, weight: .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 18).padding(.vertical, 12)
-                        .background(Nibiru.hotPink, in: .capsule)
-                        .padding(.top, 14)
-                    Spacer(minLength: 0)
-                }
-
-                card(proposer: proposer)
-
-                answers
-            }
-            .padding(.horizontal, Nibiru.Space.xl)
+            card.padding(.horizontal, Nibiru.Space.l)
         }
     }
 
-    private func card(proposer: String) -> some View {
-        VStack(alignment: .leading, spacing: Nibiru.Space.s) {
-            Label("\(proposer) propune", systemImage: "star.fill")
-                .font(.system(size: 15, weight: .bold)).foregroundStyle(Nibiru.hotPink)
+    private var card: some View {
+        let proposer = store.name(of: point.setBy)
+        let color = Nibiru.star(store.colorIndex(of: point.setBy))
+        return VStack(alignment: .leading, spacing: Nibiru.Space.m) {
+            HStack(spacing: Nibiru.Space.s) {
+                Text(String(proposer.prefix(1)))
+                    .font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(.black.opacity(0.35), in: .circle)
+                    .overlay(Circle().stroke(color, lineWidth: 2.5))
+                Text("\(proposer) propune")
+                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+            }
             Text(point.label)
-                .nibiruDisplay(34).foregroundStyle(.black)
-                .lineLimit(2).minimumScaleFactor(0.6)
+                .font(.system(size: 30, weight: .bold)).foregroundStyle(.white)
+                .lineLimit(2).minimumScaleFactor(0.7)
             Label(details, systemImage: "mappin")
-                .font(.system(size: 15)).foregroundStyle(.black.opacity(0.55))
+                .font(.system(size: 15)).foregroundStyle(.white.opacity(0.65))
             HStack(spacing: Nibiru.Space.s) {
                 Button("Vin") { withAnimation(.snappy) { store.answerProposal(going: true) } }
-                    .font(.system(size: 17, weight: .bold)).foregroundStyle(Nibiru.onPink)
-                    .padding(.horizontal, 26).frame(minHeight: 48)
-                    .background(Nibiru.pink, in: .capsule)
+                    .foregroundStyle(Nibiru.onPink)
+                    .glassEffect(.regular.tint(Nibiru.pink).interactive(), in: .capsule)
                 Button("Nu vin") { withAnimation(.snappy) { store.answerProposal(going: false) } }
-                    .font(.system(size: 17, weight: .bold)).foregroundStyle(.black.opacity(0.7))
-                    .padding(.horizontal, 22).frame(minHeight: 48)
-                    .background(Color.black.opacity(0.07), in: .capsule)
+                    .foregroundStyle(.white)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                Button("Mai târziu") { later() }
+                    .foregroundStyle(.white)
+                    .glassEffect(.regular.interactive(), in: .capsule)
             }
-            .buttonStyle(.plain)
-            .padding(.top, Nibiru.Space.s)
+            .font(.system(size: 17, weight: .bold))
+            .buttonStyle(ProposalButtonStyle())
+            .padding(.top, Nibiru.Space.xs)
+            tally
         }
         .padding(Nibiru.Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white, in: .rect(cornerRadius: Nibiru.Radius.base))
-        .rotationEffect(.degrees(-1))
+        .glassEffect(.regular, in: .rect(cornerRadius: Nibiru.Radius.lg))
     }
+
+    /// Live count of the group's answers (the proposer counts as coming).
+    private var tally: some View {
+        let going = store.rsvps.values.filter { $0 }.count
+        let notGoing = store.rsvps.count - going
+        return HStack(spacing: Nibiru.Space.m) {
+            Text("Vin \(going)").foregroundStyle(Nibiru.pink)
+            Text("Nu vin \(notGoing)").foregroundStyle(.white.opacity(0.6))
+        }
+        .font(.system(size: 15, weight: .semibold))
+        .monospacedDigit()
+        .contentTransition(.numericText())
+        .animation(.snappy, value: store.rsvps)
+    }
+
+    private func later() { withAnimation(.snappy) { store.pendingProposal = nil } }
 
     private var details: String {
         var parts = ["punct de întâlnire"]
@@ -80,25 +79,12 @@ struct ProposalOverlay: View {
         }
         return parts.joined(separator: " · ")
     }
+}
 
-    /// Everyone who answered except the proposer (who is implicitly coming).
-    private var answers: some View {
-        let others = store.rsvps.filter { $0.key != point.setBy }.sorted { $0.key.uuidString < $1.key.uuidString }
-        return HStack(spacing: Nibiru.Space.m) {
-            ForEach(Array(others.enumerated()), id: \.element.key) { i, entry in
-                let c = store.colorIndex(of: entry.key)
-                HStack(spacing: 6) {
-                    StarBadge(initial: store.name(of: entry.key), colorIndex: c).scaleEffect(0.8)
-                    Text(entry.value ? "vin ✓" : "nu vin").font(.system(size: 16, weight: .bold))
-                }
-                .foregroundStyle(.black)
-                .padding(.leading, 4).padding(.trailing, 12).padding(.vertical, 4)
-                .background(Nibiru.star(c).opacity(entry.value ? 1 : 0.5), in: .capsule)
-                .rotationEffect(.degrees(i.isMultiple(of: 2) ? -5 : 4))
-                .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .frame(minHeight: 40)
-        .animation(.spring(response: 0.4, dampingFraction: 0.7), value: store.rsvps)
+private struct ProposalButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 18).frame(minHeight: 48)
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
