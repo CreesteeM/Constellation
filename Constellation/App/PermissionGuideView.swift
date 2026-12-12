@@ -110,8 +110,12 @@ struct PermissionGuideView: View {
             await store.requestNotificationsForOnboarding()
             pointingAtSystemChoice = false
         }
-        if step < items.count { step += 1; animateIcon() }
-        else { store.finishPermissionGuide() }
+        if step < items.count - 1 {
+            step += 1
+            animateIcon()
+        } else {
+            store.finishPermissionGuide()
+        }
     }
 
     private func animateIcon() {

@@ -101,8 +101,7 @@ final class ConstellationStore {
         let me = Me(id: UUID(), name: myName, colorIndex: 0)
         self.me = me
         group = GroupInfo(key: .random(32), name: "Constelația lui \(myName)")
-        permissionGuidePending = true
-        UserDefaults.standard.set(false, forKey: Self.permissionGuideCompletedKey)
+        permissionGuidePending = !UserDefaults.standard.bool(forKey: Self.permissionGuideCompletedKey)
         startServices()
         save()
     }
@@ -111,8 +110,7 @@ final class ConstellationStore {
         let id = UUID()
         me = Me(id: id, name: myName, colorIndex: Int(id.uuid.0 % 7) + 1)
         group = info
-        permissionGuidePending = true
-        UserDefaults.standard.set(false, forKey: Self.permissionGuideCompletedKey)
+        permissionGuidePending = !UserDefaults.standard.bool(forKey: Self.permissionGuideCompletedKey)
         startServices()
         save()
     }
