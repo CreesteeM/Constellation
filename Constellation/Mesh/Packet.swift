@@ -3,7 +3,7 @@ import Foundation
 /// Wire format (SPEC §6.3):
 /// [ver 1][type 1][ttl 1][ts 4][packetId 16][groupTag 8][senderEphemeralId 8][payload = ChaChaPoly combined]
 nonisolated enum PacketType: UInt8, Sendable {
-    case loc = 1, msg, meet, ack, niTok, sos
+    case loc = 1, msg, meet, ack, niTok, sos, demo
 
     var initialTTL: UInt8 { self == .loc ? 4 : 7 }
 
@@ -11,7 +11,7 @@ nonisolated enum PacketType: UInt8, Sendable {
     var lifetime: TimeInterval {
         switch self {
         case .loc: 30 * 60
-        case .msg, .meet, .ack: 6 * 3600
+        case .msg, .meet, .ack, .demo: 6 * 3600
         case .niTok: 120
         case .sos: 2 * 3600
         }
@@ -72,6 +72,7 @@ nonisolated enum Payload: Equatable, Sendable {
     case ack(messageId: UUID, by: UUID)
     case niTok(from: UUID, to: UUID, token: Data)
     case sos(SOSRequest)
+    case demoSchedule(anchor: Date?)
 
     var type: PacketType {
         switch self {
@@ -81,6 +82,7 @@ nonisolated enum Payload: Equatable, Sendable {
         case .ack: .ack
         case .niTok: .niTok
         case .sos: .sos
+        case .demoSchedule: .demo
         }
     }
 
@@ -93,6 +95,11 @@ nonisolated enum Payload: Equatable, Sendable {
             w.uuid(m.id); w.uuid(m.from); w.u8(m.to == nil ? 0 : 1)
             if let to = m.to { w.uuid(to) }
             w.u8(m.preset.rawValue); w.date(m.timestamp)
+            if let text = m.customText {
+                w.u8(1); w.shortString(text)
+            } else {
+                w.u8(0)
+            }
         case let .meet(p):
             w.double(p.lat); w.double(p.lon); w.string(p.label); w.uuid(p.setBy); w.date(p.timestamp)
         case let .ack(mid, by):
@@ -104,6 +111,9 @@ nonisolated enum Payload: Equatable, Sendable {
             w.u8(request.lat != nil && request.lon != nil ? 1 : 0)
             if let lat = request.lat, let lon = request.lon { w.double(lat); w.double(lon) }
             w.date(request.timestamp)
+        case let .demoSchedule(anchor):
+            w.u8(anchor == nil ? 0 : 1)
+            if let anchor { w.date(anchor) }
         }
         return w.data
     }
@@ -119,7 +129,15 @@ nonisolated enum Payload: Equatable, Sendable {
             var to: UUID?
             if hasTo == 1 { guard let t = r.uuid() else { return nil }; to = t }
             guard let p = r.u8().flatMap(Preset.init(rawValue:)), let ts = r.date() else { return nil }
-            return .msg(ChatMessage(id: id, from: from, to: to, preset: p, timestamp: ts))
+            var customText: String?
+            if let hasText = r.u8() {
+                guard hasText <= 1 else { return nil }
+                if hasText == 1 {
+                    guard let text = r.shortString(), !text.isEmpty else { return nil }
+                    customText = text
+                }
+            }
+            return .msg(ChatMessage(id: id, from: from, to: to, preset: p, customText: customText, timestamp: ts))
         case .meet:
             guard let lat = r.double(), let lon = r.double(), let label = r.string(),
                   let by = r.uuid(), let ts = r.date() else { return nil }
@@ -140,6 +158,11 @@ nonisolated enum Payload: Equatable, Sendable {
             }
             guard let timestamp = r.date() else { return nil }
             return .sos(SOSRequest(id: id, from: from, kind: kind, lat: lat, lon: lon, timestamp: timestamp))
+        case .demo:
+            guard let enabled = r.u8(), enabled <= 1 else { return nil }
+            if enabled == 0 { return .demoSchedule(anchor: nil) }
+            guard let timestamp = r.date() else { return nil }
+            return .demoSchedule(anchor: timestamp)
         }
     }
 }
@@ -157,6 +180,7 @@ private nonisolated func sosKind(_ code: UInt8) -> SOSKind? {
 nonisolated struct ByteWriter {
     var data = Data()
     mutating func u8(_ v: UInt8) { data.append(v) }
+    mutating func u16(_ v: UInt16) { withUnsafeBytes(of: v.bigEndian) { data.append(contentsOf: $0) } }
     mutating func u32(_ v: UInt32) { withUnsafeBytes(of: v.bigEndian) { data.append(contentsOf: $0) } }
     mutating func u64(_ v: UInt64) { withUnsafeBytes(of: v.bigEndian) { data.append(contentsOf: $0) } }
     mutating func double(_ v: Double) { u64(v.bitPattern) }
@@ -170,6 +194,11 @@ nonisolated struct ByteWriter {
         for ch in s where (out + String(ch)).utf8.count <= 32 { out.append(ch) }
         let bytes = Data(out.utf8)
         u8(UInt8(bytes.count)); raw(bytes)
+    }
+    mutating func shortString(_ s: String) {
+        let bytes = Data(s.utf8)
+        let length = min(bytes.count, Int(UInt16.max))
+        u16(UInt16(length)); raw(Data(bytes.prefix(length)))
     }
     mutating func fix(_ f: Fix) {
         double(f.lat); double(f.lon); float(Float(f.accuracy)); date(f.timestamp)
@@ -189,6 +218,7 @@ nonisolated struct ByteReader {
     }
     mutating func rest() -> Data { defer { i = data.count }; return data.subdata(in: min(i, data.count) ..< data.count) }
     mutating func u8() -> UInt8? { raw(1).map { $0[0] } }
+    mutating func u16() -> UInt16? { raw(2).map { $0.reduce(0) { $0 << 8 | UInt16($1) } } }
     mutating func u32() -> UInt32? { raw(4).map { $0.reduce(0) { $0 << 8 | UInt32($1) } } }
     mutating func u64() -> UInt64? { raw(8).map { $0.reduce(0) { $0 << 8 | UInt64($1) } } }
     mutating func double() -> Double? { u64().map(Double.init(bitPattern:)) }
@@ -200,6 +230,10 @@ nonisolated struct ByteReader {
     }
     mutating func string() -> String? {
         guard let n = u8(), let b = raw(Int(n)) else { return nil }
+        return String(data: b, encoding: .utf8)
+    }
+    mutating func shortString() -> String? {
+        guard let n = u16(), let b = raw(Int(n)) else { return nil }
         return String(data: b, encoding: .utf8)
     }
     mutating func fix() -> Fix? {

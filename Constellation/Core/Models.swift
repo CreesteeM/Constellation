@@ -65,7 +65,7 @@ nonisolated struct MeetingPoint: Codable, Hashable, Sendable {
 }
 
 nonisolated enum Preset: UInt8, CaseIterable, Codable, Sendable {
-    case atStage = 1, meetAtPin, whereAreYou, imOK, needWater, lowBattery, goingHome, comeHere
+    case atStage = 1, meetAtPin, whereAreYou, imOK, needWater, lowBattery, goingHome, comeHere, custom = 255
 
     var text: String {
         switch self {
@@ -77,6 +77,7 @@ nonisolated enum Preset: UInt8, CaseIterable, Codable, Sendable {
         case .lowBattery: "Bateria pe ducă"
         case .goingHome: "Plec acasă"
         case .comeHere: "Vino încoace"
+        case .custom: "Mesaj"
         }
     }
 }
@@ -86,8 +87,11 @@ nonisolated struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var from: UUID
     var to: UUID?          // nil = whole group
     var preset: Preset
+    var customText: String? = nil
     var timestamp: Date
     var hops: Int = 0
+
+    var displayText: String { customText ?? preset.text }
 }
 
 /// A short-lived request for event staff. It is not an emergency service.

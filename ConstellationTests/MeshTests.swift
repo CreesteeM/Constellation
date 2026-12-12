@@ -34,6 +34,24 @@ struct MeshTests {
         #expect(result.timestamp == fix.timestamp)
     }
 
+    @Test func freeTextMessageRoundTrips() throws {
+        let text = "Sunt lângă scenă, vin în 2 minute 🙂"
+        let message = ChatMessage(id: UUID(), from: UUID(), to: UUID(), preset: .custom,
+                                 customText: text, timestamp: fix.timestamp)
+        let packet = try crypto.packet(.msg(message), sender: .random(8))
+        let decoded = try #require(Packet(packet.encoded))
+        #expect(try crypto.open(decoded) == .msg(message))
+    }
+
+    @Test func demoScheduleAnchorRoundTripsAcrossGroupPackets() throws {
+        let anchor = Date(timeIntervalSince1970: 1_800_000_000)
+        for value: Date? in [anchor, nil] {
+            let packet = try crypto.packet(.demoSchedule(anchor: value), sender: .random(8))
+            let decoded = try #require(Packet(packet.encoded))
+            #expect(try crypto.open(decoded) == .demoSchedule(anchor: value))
+        }
+    }
+
     @Test func strangersCannotReadAndTamperFails() throws {
         let msg = ChatMessage(id: UUID(), from: UUID(), to: nil, preset: .atStage, timestamp: fix.timestamp)
         var p = try crypto.packet(.msg(msg), sender: .random(8))

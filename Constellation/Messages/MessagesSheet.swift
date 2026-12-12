@@ -6,6 +6,7 @@ struct MessagesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var recipient: UUID?
     @State private var showSOS = false
+    @State private var draft = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,19 +54,42 @@ struct MessagesSheet: View {
                 .onChange(of: store.messages.count) { withAnimation { proxy.scrollTo(store.messages.last?.id, anchor: .bottom) } }
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
+            GlassEffectContainer(spacing: 6) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    GlassEffectContainer(spacing: 6) {
-                        HStack(spacing: 6) {
-                            ForEach(Preset.allCases, id: \.self) { p in
-                                GlassChip(title: p.text) { store.send(p, to: recipient) }
-                            }
+                    HStack(spacing: 6) {
+                        ForEach(Preset.allCases.filter { $0 != .custom }, id: \.self) { p in
+                            GlassChip(title: p.text) { store.send(p, to: recipient) }
                         }
-                        .padding(.horizontal, Nibiru.Space.l)
-                        .padding(.vertical, Nibiru.Space.m)
                     }
+                    .padding(.horizontal, Nibiru.Space.l)
+                    .padding(.vertical, Nibiru.Space.s)
                 }
             }
+            HStack(alignment: .bottom, spacing: Nibiru.Space.s) {
+                TextField("Scrie un mesaj…", text: $draft, axis: .vertical)
+                    .lineLimit(1...3)
+                    .autocorrectionDisabled(false)
+                    .textInputAutocapitalization(.sentences)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .background(Nibiru.card, in: .rect(cornerRadius: Nibiru.Radius.base))
+                    .onChange(of: draft) { _, value in
+                        if value.count > 80 { draft = String(value.prefix(80)) }
+                    }
+                Button("Trimite", systemImage: "arrow.up") {
+                    store.send(text: draft, to: recipient)
+                    draft = ""
+                }
+                .labelStyle(.iconOnly)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 46, height: 46)
+                .background(Nibiru.pink, in: .circle)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Trimite mesajul")
+            }
+            .padding(.horizontal, Nibiru.Space.l)
+            .padding(.bottom, Nibiru.Space.m)
         }
         .background(StarfieldBackground(starCount: 50))
         .presentationDetents([.large])
@@ -84,7 +108,7 @@ struct MessagesSheet: View {
                 Text(store.name(of: m.from)).font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Nibiru.star(store.colorIndex(of: m.from)))
             }
-            Text(m.preset.text)
+            Text(m.displayText)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(mine ? .black : Nibiru.text)
                 .padding(.horizontal, 14).padding(.vertical, 10)
