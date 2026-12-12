@@ -12,6 +12,7 @@ struct FinderView: View {
     @State private var cameraPreview = false
     @State private var showCameraPermissionGuide = false
     @State private var cameraUnavailable = false
+    @State private var requestSent = false
     @AppStorage("finder.cameraPermissionExplained") private var cameraPermissionExplained = false
 
     var body: some View {
@@ -173,12 +174,13 @@ struct FinderView: View {
                     Text(cameraPreview ? "" : (found ? "" : statusText(finder.state, hasDirection: finder.azimuth != nil)))
                         .font(.system(size: 14)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
                     if !found && !cameraPreview && finder.azimuth == nil {
-                        Text("Ține telefonul vertical și rotește-te încet")
+                        Text(finder.cameraDenied && !finder.isSimulated
+                             ? "Fără acces la cameră, iPhone-ul măsoară doar distanța."
+                             : finder.convergenceHint ?? "Ține telefonul vertical și rotește-te încet")
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Nibiru.textMuted)
+                            .foregroundStyle(finder.convergenceHint == nil ? Nibiru.textMuted : Nibiru.pink)
                             .multilineTextAlignment(.center)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .lineLimit(2)
                             .padding(.top, 4)
                     }
                 }
@@ -186,6 +188,37 @@ struct FinderView: View {
 
                 GlassEffectContainer(spacing: Nibiru.Space.m) {
                     VStack(spacing: Nibiru.Space.m) {
+                        if !found && finder.state != .ranging && finder.state != .unsupported {
+                            Button {
+                                store.resendFindRequest(memberId)
+                                requestSent = true
+                            } label: {
+                                Label(requestSent ? "Cerere trimisă" : "Trimite din nou cererea",
+                                      systemImage: requestSent ? "checkmark" : "bell.badge")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.nibiruGlass)
+                            .disabled(requestSent)
+                            .task(id: requestSent) {
+                                guard requestSent else { return }
+                                try? await Task.sleep(for: .seconds(4))
+                                requestSent = false
+                            }
+                            .accessibilityHint("Repornește căutarea și îi trimite colegului o notificare.")
+                        }
+
+                        if finder.cameraDenied && !finder.isSimulated && !found {
+                            Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
+                                Label("Permite camera pentru săgeată", systemImage: "camera")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.nibiruGlass)
+                        }
+
+                        // Camera Assistance already holds the camera; a live preview would stop the arrow.
+                        if !finder.usesCamera {
                         Button {
                             if cameraPreview {
                                 withAnimation(.easeInOut(duration: 0.25)) { cameraPreview = false }
@@ -202,6 +235,7 @@ struct FinderView: View {
                         }
                         .buttonStyle(.nibiruGlass)
                         .accessibilityHint("Arată imaginea camerei cu o săgeată animată spre coleg.")
+                        }
 
                         if cameraPreview && !DataScannerViewController.isSupported {
                             Text("Camera nu este disponibilă pe acest dispozitiv sau accesul este oprit în Setări.")
@@ -224,9 +258,15 @@ struct FinderView: View {
         }
         .onAppear {
             pulse = true
-            if store.finder.peer != memberId || store.finder.state == .idle { store.startFinding(memberId) }
+            // Also when a passive session (they looked for us first) already runs: opening the Finder
+            // turns it into our own search, with the camera and automatic resends.
+            let f = store.finder
+            if f.peer != memberId || f.state == .idle || !(f.isActive || f.isSimulated) { store.startFinding(memberId) }
         }
         .onDisappear { store.stopFinding() }
+        .onChange(of: store.finder.usesCamera) { _, uses in
+            if uses { withAnimation(.easeInOut(duration: 0.25)) { cameraPreview = false } }
+        }
         .sheet(isPresented: $showCameraPermissionGuide) {
             CameraPermissionGuide {
                 cameraPermissionExplained = true

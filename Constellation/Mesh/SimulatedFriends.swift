@@ -181,7 +181,7 @@ final class SimulatedFriends {
     }
 
     private func feedFinder(_ f: Friend, me: CGPoint?, meters: Double) {
-        let rangingLimit = finder.cameraAssist ? 60.0 : 30.0
+        let rangingLimit = NearbyFinder.supportsCameraAssist ? 60.0 : 30.0
         guard let me else { return }
         // ponytail: bearing relative to map north (no compass); real UWB gives device-relative direction.
         let az = atan2(f.at.x - me.x, -(f.at.y - me.y))

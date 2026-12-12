@@ -7,12 +7,15 @@ struct ProposalOverlay: View {
     let point: MeetingPoint
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.28).ignoresSafeArea()
-                .onTapGesture { later() }
-                .accessibilityLabel("Mai târziu")
-                .accessibilityAddTraits(.isButton)
-            card.padding(.horizontal, Nibiru.Space.l)
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(0.28).ignoresSafeArea()
+                    .onTapGesture { later() }
+                    .accessibilityLabel("Mai târziu")
+                    .accessibilityAddTraits(.isButton)
+                card.padding(.horizontal, Nibiru.Space.l)
+                .frame(maxHeight: geo.size.height * 0.5, alignment: .center)
+            }
         }
     }
 

@@ -25,24 +25,11 @@ struct SOSRequestSheet: View {
 
                 VStack(spacing: 10) {
                     ForEach(SOSKind.allCases, id: \.self) { kind in
-                        Button {
+                        SOSHoldButton(kind: kind) {
                             store.setSOSGatewayURL(gatewayURL)
                             store.requestStaffHelp(kind, shareLocation: shareLocation)
                             dismiss()
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: icon(for: kind)).font(.system(size: 19, weight: .bold))
-                                Text(kind.title).font(.system(size: 16, weight: .semibold))
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .bold))
-                            }
-                            .foregroundStyle(.white)
-                            .padding(16)
-                            .background(Color(red: 0.72, green: 0.08, blue: 0.20), in: .rect(cornerRadius: 16))
                         }
-                        .buttonStyle(.plain)
                     }
                 }
 
@@ -101,7 +88,87 @@ struct SOSRequestSheet: View {
         .onAppear { gatewayURL = store.sosGatewayURL }
     }
 
-    private func icon(for kind: SOSKind) -> String {
+    private func statusText(_ status: SOSStatus) -> String {
+        switch status {
+        case .pending: "Cerere trimisă • se așteaptă gateway-ul"
+        case .received: "Cerere primită prin mesh"
+        case .acknowledged: "Personalul a preluat cererea"
+        }
+    }
+}
+
+/// SOS is sent only after a continuous three-second hold; lifting early resets the progress.
+private struct SOSHoldButton: View {
+    let kind: SOSKind
+    let onSend: () -> Void
+
+    @State private var startedAt: Date?
+    @State private var sendTask: Task<Void, Never>?
+    @State private var didSend = false
+
+    private let holdDuration: TimeInterval = 3
+    private let radius: CGFloat = 16
+    private let danger = Color(red: 0.72, green: 0.08, blue: 0.20)
+
+    var body: some View {
+        GeometryReader { geometry in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: startedAt == nil)) { timeline in
+                let elapsed = startedAt.map { min(holdDuration, timeline.date.timeIntervalSince($0)) } ?? 0
+                let progress = elapsed / holdDuration
+                ZStack(alignment: .bottomLeading) {
+                    RoundedRectangle(cornerRadius: radius).fill(danger)
+                    GeometryReader { proxy in
+                        Rectangle()
+                            .fill(Nibiru.pink.opacity(0.58))
+                            .frame(width: proxy.size.width * progress)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: radius))
+                    HStack(spacing: 12) {
+                        Image(systemName: icon).font(.system(size: 19, weight: .bold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(kind.title).font(.system(size: 16, weight: .semibold))
+                                .multilineTextAlignment(.leading)
+                            Text(startedAt == nil ? "Ține apăsat 3 secunde" : "Se trimite în \(max(0, Int(ceil(holdDuration - elapsed))))…")
+                                .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    Capsule().fill(.white.opacity(0.75))
+                        .frame(width: geometry.size.width * progress, height: 3)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(.horizontal, radius)
+                        .padding(.bottom, 5)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: radius))
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                        .onChanged { value in
+                            let bounds = CGRect(origin: .zero, size: geometry.size)
+                            if bounds.contains(value.location) {
+                                if startedAt == nil { beginHold() }
+                            } else if startedAt != nil {
+                                cancelHold()
+                            }
+                        }
+                        .onEnded { _ in
+                            if !didSend { cancelHold() }
+                        }
+                )
+            }
+        }
+        .frame(height: 68)
+        .accessibilityElement()
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(kind.title). Ține apăsat trei secunde pentru a trimite.")
+        .accessibilityAction(named: Text("Trimite cererea SOS")) { sendNow() }
+        .onDisappear { cancelHold() }
+    }
+
+    private var icon: String {
         switch kind {
         case .medical: "cross.case.fill"
         case .lost: "person.crop.circle.badge.questionmark"
@@ -109,11 +176,29 @@ struct SOSRequestSheet: View {
         }
     }
 
-    private func statusText(_ status: SOSStatus) -> String {
-        switch status {
-        case .pending: "Cerere trimisă • se așteaptă gateway-ul"
-        case .received: "Cerere primită prin mesh"
-        case .acknowledged: "Personalul a preluat cererea"
+    private func beginHold() {
+        guard !didSend else { return }
+        startedAt = .now
+        sendTask?.cancel()
+        sendTask = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(holdDuration)) }
+            catch { return }
+            guard startedAt != nil, !didSend else { return }
+            didSend = true
+            onSend()
         }
+    }
+
+    private func cancelHold() {
+        sendTask?.cancel()
+        sendTask = nil
+        startedAt = nil
+    }
+
+    private func sendNow() {
+        guard !didSend else { return }
+        didSend = true
+        sendTask?.cancel()
+        onSend()
     }
 }

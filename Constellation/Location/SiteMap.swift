@@ -105,5 +105,11 @@ nonisolated enum SiteMap {
     static var demoStart: CLLocationCoordinate2D { coordinate(CGPoint(x: 3050, y: 900)) }
 
     /// Meeting-point label presets (SPEC F7).
-    static let meetingLabels = ["La intrare", "La roata mare", "La bar", "Aici"]
+    static let meetingLabels = [
+        "La intrare", "La roata mare", "La bar", "Aici",
+        "Un shot", "Mai multe shoturi", "Concert KISS FM",
+        "Luăm apă", "Luăm ceva de mâncare", "Pauză 10 minute",
+        "Ne vedem la scenă", "Dansăm la concert",
+        "Ne retragem într-un loc mai liniștit", "Plecăm spre ieșire"
+    ]
 }
