@@ -9,6 +9,7 @@
 ## Module generate sau asistate de AI
 | Modul / folder | Generat / asistat | Agent | Note |
 |---|---|---|---|
+| `Constellation/Recap/`, `ConstellationTests/RecapTests.swift` | asistat | Codex GPT-6 | Desenarea constelației și reflexia pe card, aceleași date în previzualizare și la distribuire, test pentru exportul la 1080 × 1920 |
 | `Constellation/Messages/` | asistat | Codex GPT-6 | Tranziții pentru mesaje și livrare, replici rapide mai ușor de găsit și ecran de conversație goală |
 | `Constellation/Finder/`, `ConstellationTests/FinderTests.swift` | asistat | Codex GPT-6 | Cadranul de apropiere, traseul scurt al săgeții, animația de regăsire și testul pentru trecerea între unghiuri |
 | `Constellation/Map/`, `ConstellationTests/StarLayoutTests.swift` | asistat | Codex GPT-6 | Mișcare sincronizată a stelelor și liniilor, încadrare și poziționare a etichetelor, teste pentru deplasări și coliziuni |
