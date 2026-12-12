@@ -14,6 +14,10 @@ final class ConstellationStore {
     private(set) var sosGatewayURL = UserDefaults.standard.string(forKey: "sosGatewayURL") ?? ""
     private(set) var delivered: [UUID: Set<UUID>] = [:]     // messageId → members who acked
     private(set) var meetingPoint: MeetingPoint?
+    /// Who answered the current meeting point: member → going.
+    private(set) var rsvps: [UUID: Bool] = [:]
+    /// A friend's proposal waiting for my "Vin / Nu vin"; nil once answered or dismissed.
+    var pendingProposal: MeetingPoint?
     private(set) var myFix: Fix?
     private(set) var neighborCount = 0
     private(set) var demoMode = false
@@ -99,7 +103,7 @@ final class ConstellationStore {
         if simulatedFriends { toggleSimulatedFriends() }
         liveActivity.end()
         finder.stop()
-        group = nil; members = [:]; messages = []; meetingPoint = nil; recap = RecapStats()
+        group = nil; members = [:]; messages = []; meetingPoint = nil; rsvps = [:]; pendingProposal = nil; recap = RecapStats()
         crypto = nil; gossip = Gossip(); latestLocPacket = [:]; ephToMember = [:]
         save()
     }
@@ -143,14 +147,24 @@ final class ConstellationStore {
         uploadSOS(request)
     }
 
-    func setMeetingPoint(lat: Double, lon: Double, label: String) {
+    func setMeetingPoint(lat: Double, lon: Double, label: String, at: Date? = nil) {
         guard let me else { return }
-        let p = MeetingPoint(lat: lat, lon: lon, label: label, setBy: me.id, timestamp: Self.wholeSecond(.now))
+        let p = MeetingPoint(lat: lat, lon: lon, label: label, setBy: me.id, timestamp: Self.wholeSecond(.now),
+                             at: at.map(Self.wholeSecond))
         meetingPoint = p
+        rsvps = [me.id: true]
+        pendingProposal = nil
         originate(.meet(p))
         sim?.meetingPointChanged(p)
         save()
         syncLiveActivity(force: true)
+    }
+
+    func answerProposal(going: Bool) {
+        guard let me, let p = meetingPoint else { return }
+        rsvps[me.id] = going
+        pendingProposal = nil
+        originate(.rsvp(point: p.timestamp, by: me.id, going: going))
     }
 
     func toggleDemo() {
@@ -367,7 +381,12 @@ final class ConstellationStore {
         case let .meet(point):
             guard point.timestamp > (meetingPoint?.timestamp ?? .distantPast) else { return }
             meetingPoint = point
-            if point.setBy != me.id { notify(title: name(of: point.setBy), body: "Punct de întâlnire: \(point.label)") }
+            rsvps = [point.setBy: true]
+            if point.setBy != me.id {
+                pendingProposal = point
+                let when = point.at.map { " la \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+                notify(title: "\(name(of: point.setBy)) propune", body: "\(point.label)\(when). Vii?")
+            }
             save()
             syncLiveActivity(force: true)
 
@@ -388,6 +407,10 @@ final class ConstellationStore {
 
         case let .demoSchedule(anchor):
             applyDemoSchedule(anchor, timestamp: p.timestamp)
+
+        case let .rsvp(point, by, going):
+            guard point == meetingPoint?.timestamp, by != me.id else { return }
+            rsvps[by] = going
         }
     }
 

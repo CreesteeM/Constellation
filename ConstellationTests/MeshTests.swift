@@ -52,6 +52,16 @@ struct MeshTests {
         }
     }
 
+    @Test func proposalWithTimeAndRSVPRoundTrip() throws {
+        let at = Date(timeIntervalSince1970: 1_800_000_900)
+        let point = MeetingPoint(lat: 44.4, lon: 26.1, label: "La roata mare", setBy: UUID(),
+                                 timestamp: fix.timestamp, at: at)
+        for payload: Payload in [.meet(point), .rsvp(point: point.timestamp, by: UUID(), going: false)] {
+            let decoded = try #require(Packet(try crypto.packet(payload, sender: .random(8)).encoded))
+            #expect(try crypto.open(decoded) == payload)
+        }
+    }
+
     @Test func strangersCannotReadAndTamperFails() throws {
         let msg = ChatMessage(id: UUID(), from: UUID(), to: nil, preset: .atStage, timestamp: fix.timestamp)
         var p = try crypto.packet(.msg(msg), sender: .random(8))
@@ -88,6 +98,19 @@ struct MeshTests {
 }
 
 struct SiteMapTests {
+    @Test func pinchZoomKeepsTheFocalPointUnderTheFingers() {
+        let view = CGSize(width: 393, height: 852)
+        let anchor = CGPoint(x: 118, y: 364)
+        let initial = MapTransform(view: view, zoom: 1.2, offset: CGSize(width: 24, height: -19))
+        let sitePoint = initial.site(anchor)
+        let nextOffset = MapTransform.offset(keeping: sitePoint, at: anchor, view: view, zoom: 2.15)
+        let zoomed = MapTransform(view: view, zoom: 2.15, offset: nextOffset)
+        let projected = zoomed.screen(sitePoint)
+
+        #expect(abs(projected.x - anchor.x) < 0.001)
+        #expect(abs(projected.y - anchor.y) < 0.001)
+    }
+
     @Test func projectionRoundTripsAndPlacesNibiru() {
         // Google Maps pin for "NIBIRU Costinesti" (linked from nibiru.net/cum-ajungi) is on the grounds.
         let p = SiteMap.point(lat: 43.9618116, lon: 28.645624)

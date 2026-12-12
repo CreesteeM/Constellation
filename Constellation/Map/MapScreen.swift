@@ -10,6 +10,9 @@ struct MapScreen: View {
     @State private var baseZoom: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var baseOffset: CGSize = .zero
+    @State private var pinchAnchorSitePoint: CGPoint?
+    @State private var pinchStartLocation: CGPoint = .zero
+    @State private var pinchStartZoom: CGFloat = 1
     @State private var selected: UUID?
     @State private var showMessages = false
     @State private var messageTo: UUID?
@@ -20,6 +23,7 @@ struct MapScreen: View {
     @State private var pinSitePoint: CGPoint?
     @State private var showFriends = false
     @State private var pinLabel = SiteMap.meetingLabels[0]
+    @State private var pinInMinutes = 0             // 0 = "acum"
     @State private var finding: UUID?
     @State private var viewSize: CGSize = .zero
     @State private var chrome: [String: CGRect] = [:]   // glass overlays POI labels must not slide under
@@ -59,6 +63,12 @@ struct MapScreen: View {
                 finding = id
             })
         }
+        .overlay {
+            if let p = store.pendingProposal {
+                ProposalOverlay(point: p).transition(.opacity.combined(with: .scale(scale: 0.94)))
+            }
+        }
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: store.pendingProposal)
         .fullScreenCover(item: $finding) { id in FinderView(memberId: id) }
         .onAppear { store.syncLiveActivity(force: true) }
         .onChange(of: store.demoMode) { withAnimation(.snappy) { recenter() } }
@@ -109,12 +119,35 @@ struct MapScreen: View {
         }
         .gesture(SimultaneousGesture(
             DragGesture(minimumDistance: 4)
-                .onChanged { offset = CGSize(width: baseOffset.width + $0.translation.width,
-                                             height: baseOffset.height + $0.translation.height) }
-                .onEnded { _ in baseOffset = offset },
+                .onChanged { value in
+                    guard pinchAnchorSitePoint == nil else { return }
+                    offset = CGSize(width: baseOffset.width + value.translation.width,
+                                    height: baseOffset.height + value.translation.height)
+                }
+                .onEnded { _ in
+                    if pinchAnchorSitePoint == nil { baseOffset = offset }
+                },
             MagnifyGesture()
-                .onChanged { zoom = min(5, max(0.2, baseZoom * $0.magnification)) }
-                .onEnded { _ in baseZoom = zoom }))
+                .onChanged { value in
+                    if pinchAnchorSitePoint == nil {
+                        let anchor = CGPoint(x: size.width * value.startAnchor.x,
+                                             y: size.height * value.startAnchor.y)
+                        pinchStartLocation = anchor
+                        pinchStartZoom = zoom
+                        pinchAnchorSitePoint = MapTransform(view: size, zoom: zoom, offset: offset).site(anchor)
+                    }
+                    let nextZoom = min(5, max(0.2, pinchStartZoom * value.magnification))
+                    zoom = nextZoom
+                    if let anchorSite = pinchAnchorSitePoint {
+                        offset = MapTransform.offset(keeping: anchorSite, at: pinchStartLocation,
+                                                     view: size, zoom: nextZoom)
+                    }
+                }
+                .onEnded { _ in
+                    baseZoom = zoom
+                    baseOffset = offset
+                    pinchAnchorSitePoint = nil
+                }))
         .onAppear { viewSize = size; recenter() }
         .onChange(of: size) { viewSize = size }
     }
@@ -342,7 +375,10 @@ struct MapScreen: View {
             }
             if let p = store.meetingPoint {
                 let d = store.myFix.map { SiteMap.distance(($0.lat, $0.lon), (p.lat, p.lon)) }
-                Label("Întâlnire: \(p.label)\(d.map { " • \(Self.meters($0))" } ?? "")", systemImage: "mappin.circle.fill")
+                let when = p.at.map { " • \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+                let coming = store.rsvps.values.filter { $0 }.count
+                Label("Întâlnire: \(p.label)\(when)\(d.map { " • \(Self.meters($0))" } ?? "")\(coming > 1 ? " • \(coming) vin" : "")",
+                      systemImage: "mappin.circle.fill")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Nibiru.pinkText)
             }
         }
@@ -364,15 +400,24 @@ struct MapScreen: View {
                     }
                 }
             }
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach([0, 15, 30, 60], id: \.self) { m in
+                        GlassChip(title: m == 0 ? "Acum" : m < 60 ? "în \(m) min" : "într-o oră",
+                                  selected: m == pinInMinutes) { pinInMinutes = m }
+                    }
+                }
+            }
             HStack(spacing: Nibiru.Space.m) {
                 Button("Renunță") {
                     pinSitePoint = nil
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false }
                 }.buttonStyle(.nibiruGlass)
-                Button("Pune aici") {
+                Button("Propune") {
                     let c = SiteMap.coordinate(pinSitePoint ?? MapTransform(view: viewSize, zoom: zoom, offset: offset)
                         .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)))
-                    store.setMeetingPoint(lat: c.latitude, lon: c.longitude, label: pinLabel)
+                    store.setMeetingPoint(lat: c.latitude, lon: c.longitude, label: pinLabel,
+                                          at: pinInMinutes == 0 ? nil : .now.addingTimeInterval(Double(pinInMinutes) * 60))
                     pinSitePoint = nil
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false }
                 }
@@ -467,6 +512,15 @@ struct MapTransform {
     func site(_ s: CGPoint) -> CGPoint {
         CGPoint(x: (s.x - view.width / 2 - offset.width) / k + SiteMap.size.width / 2,
                 y: (s.y - view.height / 2 - offset.height) / k + SiteMap.size.height / 2)
+    }
+
+    static func offset(keeping sitePoint: CGPoint, at screenPoint: CGPoint,
+                       view: CGSize, zoom: CGFloat) -> CGSize {
+        let k = max(view.width / SiteMap.size.width, view.height / SiteMap.size.height) * zoom
+        return CGSize(
+            width: screenPoint.x - view.width / 2 - (sitePoint.x - SiteMap.size.width / 2) * k,
+            height: screenPoint.y - view.height / 2 - (sitePoint.y - SiteMap.size.height / 2) * k
+        )
     }
 }
 

@@ -62,6 +62,7 @@ nonisolated struct MeetingPoint: Codable, Hashable, Sendable {
     var label: String
     var setBy: UUID
     var timestamp: Date
+    var at: Date? = nil    // proposed time; nil = "acum"
 }
 
 nonisolated enum Preset: UInt8, CaseIterable, Codable, Sendable {

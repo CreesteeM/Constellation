@@ -37,6 +37,7 @@
 | `docs/screenshots/map-demo.png` | captură | Codex GPT-6 | Captură din simulatorul iPhone 17 pentru galeria README; date fictive |
 | `Constellation/Map/MapScreen.swift` | asistat | Codex GPT-6 | Microanimații tactile pentru controalele hărții, etichete VoiceOver și tranziție animată pentru modul de plasare pin |
 | `Constellation/Map/MapScreen.swift` | asistat | Codex GPT-6 | Încadrare inițială mai apropiată pe zona festivalului și fundal continuu în afara hărții |
+| `Constellation/Map/MapScreen.swift`, `ConstellationTests/MeshTests.swift` | asistat | Codex GPT-6 | Zoom-ul cu două degete păstrează punctul de focalizare sub degete; test pentru păstrarea punctului pe hartă |
 | `Constellation/LiveActivity/LiveActivityController.swift` | asistat | Codex GPT-6 | Capturează identificatorii activităților pentru închidere serializată, compatibilă Swift 6 |
 | `Constellation/Group/GroupSheets.swift`, `Constellation/Messages/MessagesSheet.swift`, `Constellation/Recap/RecapSheet.swift` | asistat | Codex GPT-6 | Închidere explicită pentru sheet-uri, feedback la copierea invitației, chip-uri scrollabile și controale mai ușor de folosit |
 | `Constellation/Finder/FinderView.swift` | asistat | Codex GPT-6 | Comutator accesibil pentru ARKit Camera Assistance și fallback explicit pentru dispozitive/demo fără suport |
@@ -56,3 +57,4 @@
 | `Constellation/Map/SiteTerrain.swift` | asistat | Codex GPT-6 | Prima versiune de decor exterior a fost înlocuită cu geometrie OSM în rândul următor |
 | `Constellation/Map/SiteContextData.swift`, `Constellation/Map/SiteTerrain.swift`, `Constellation/Map/MapAboutSheet.swift` | asistat | Codex GPT-6 | Drumuri, clădiri, cale ferată, zone verzi, plajă, lac și coastă din Costinești proiectate din OpenStreetMap; stilizate cu paleta hărții, date ODbL 1.0, atribuire în Despre aplicație |
 | `SPEC.md` | asistat | Codex GPT-6 | Răspuns de prezentare despre rolul backend-ului într-un pilot cu NIBIRU |
+| `Constellation/Map/ProposalCard.swift`, `Constellation/Map/MapScreen.swift`, `Constellation/Core/`, `Constellation/Mesh/Packet.swift`, `Constellation/Mesh/SimulatedFriends.swift`, `ConstellationTests/MeshTests.swift` | asistat | Claude Opus 5.5 | Propunere de întâlnire cu oră („X propune”), pop-up cu Vin / Nu vin, răspunsuri RSVP prin BLE și propunere demo de la Mihai |
