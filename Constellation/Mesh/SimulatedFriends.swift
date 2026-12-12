@@ -1,0 +1,163 @@
+import CoreGraphics
+import Foundation
+
+/// Demo fallback, level 2 (SPEC §8.5): fictive friends that produce real encrypted packets and inject
+/// them into the same receive path BLE uses (decode → gossip → decrypt → store). Works in the
+/// simulator (no Bluetooth) and on a single iPhone.
+@MainActor
+final class SimulatedFriends {
+    struct Friend {
+        let id: UUID
+        let name: String
+        let color: UInt8
+        let eph = Data.random(8)
+        var at: CGPoint                 // site point
+        var route: [CGPoint]
+        var leg = 0
+        var hops: UInt8 = 0
+        var frozenFixAge: TimeInterval?  // stale friend: never moves, old fix
+        var target: CGPoint?            // walking to me or to the meeting point
+    }
+
+    static let ids: Set<UUID> = [mihaiId, ioanaId]
+    private static let mihaiId = UUID(uuidString: "5EED0000-0000-4000-8000-00000000A001")!
+    private static let ioanaId = UUID(uuidString: "5EED0000-0000-4000-8000-00000000A002")!
+
+    // Demo knobs.
+    static let walkSpeed = 6.0          // m/s on the map, fast enough to see during a pitch
+    static let approachSpeed = 1.2      // m/s in final approach
+    static let metersPerPoint = 1.12    // ≈ 1120 m / 1000 pt
+
+    private let crypto: GroupCrypto
+    private let inject: (Data) -> Void
+    private let rssi: (Data, Double) -> Void
+    private let myPoint: () -> CGPoint?
+    private let finder: NearbyFinder
+
+    private var friends: [UUID: Friend]
+    private var approaching: UUID?
+    private var timer: Timer?
+    private var tick = 0
+
+    init(crypto: GroupCrypto, finder: NearbyFinder,
+         inject: @escaping (Data) -> Void, rssi: @escaping (Data, Double) -> Void, myPoint: @escaping () -> CGPoint?) {
+        self.crypto = crypto; self.finder = finder
+        self.inject = inject; self.rssi = rssi; self.myPoint = myPoint
+        let stage = { (n: String) in SiteMap.pois.first { $0.name == n }!.at }
+        friends = [
+            Self.mihaiId: Friend(id: Self.mihaiId, name: "Mihai", color: 1, at: stage("Arena"),
+                                 route: [stage("Arena"), stage("Roata mare"), stage("Promenada"),
+                                         stage("Scena Plajă"), stage("Bar Sud"), stage("Berăria"), stage("Bar Nord")]),
+            Self.ioanaId: Friend(id: Self.ioanaId, name: "Ioana", color: 2, at: stage("Berăria"),
+                                 route: [], hops: 2, frozenFixAge: 12 * 60),
+        ]
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.step() }
+        }
+        for f in friends.values { sendLocation(f) }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func contains(_ id: UUID) -> Bool { friends[id] != nil }
+
+    /// A message from me: the addressed (or first) friend acks and answers.
+    func react(to msg: ChatMessage) {
+        guard let f = friends[msg.to ?? Self.mihaiId], f.frozenFixAge == nil else { return }
+        send(.ack(messageId: msg.id, by: f.id), from: f)
+        let reply: Preset = switch msg.preset {
+        case .whereAreYou: .atStage
+        case .needWater: .comeHere
+        case .meetAtPin: .imOK
+        case .comeHere: .imOK
+        default: .imOK
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, let f = self.friends[f.id] else { return }
+            self.send(.msg(ChatMessage(id: UUID(), from: f.id, to: nil, preset: reply, timestamp: Self.now())), from: f)
+        }
+    }
+
+    /// Mihai heads to a new meeting point.
+    func meetingPointChanged(_ p: MeetingPoint) {
+        friends[Self.mihaiId]?.target = SiteMap.point(lat: p.lat, lon: p.lon)
+    }
+
+    /// "Găsește-l" on a simulated friend: they walk towards me; the UWB arrow is simulated.
+    func approach(_ id: UUID) {
+        approaching = id
+        finder.startSimulated(id)
+    }
+
+    func stopApproach() { approaching = nil }
+
+    // MARK: - Private
+
+    private func step() {
+        tick += 1
+        let me = myPoint()
+        for id in friends.keys {
+            guard var f = friends[id], f.frozenFixAge == nil else { continue }
+            let isApproaching = id == approaching
+            if isApproaching, let me {
+                f.target = me
+            }
+            let speed = isApproaching && distance(f.at, me) < 40 ? Self.approachSpeed : Self.walkSpeed
+            let goal = f.target ?? (f.route.isEmpty ? f.at : f.route[f.leg % f.route.count])
+            let stopAt = isApproaching ? 0.6 / Self.metersPerPoint : 2
+            let d = hypot(goal.x - f.at.x, goal.y - f.at.y)
+            let stepPts = speed / Self.metersPerPoint
+            if d <= max(stepPts, stopAt) {
+                if !isApproaching {
+                    if f.target != nil { f.target = nil } else { f.leg += 1 }
+                }
+                if d > stopAt { f.at = goal }
+            } else {
+                f.at.x += (goal.x - f.at.x) / d * stepPts
+                f.at.y += (goal.y - f.at.y) / d * stepPts
+            }
+            friends[id] = f
+
+            // Bluetooth "hot/cold" from map distance (~30 m radius).
+            let meters = distance(f.at, me)
+            if meters < 35 { rssi(f.eph, -45 - meters * 1.3) }
+            if isApproaching { feedFinder(f, me: me, meters: meters) }
+            if tick % (isApproaching ? 2 : 5) == 0 { sendLocation(f) }
+        }
+        if tick % 60 == 0, let f = friends[Self.mihaiId] {
+            send(.msg(ChatMessage(id: UUID(), from: f.id, to: nil, preset: .atStage, timestamp: Self.now())), from: f)
+        }
+        if tick % 30 == 0, let f = friends[Self.ioanaId] { sendLocation(f) }
+    }
+
+    private func feedFinder(_ f: Friend, me: CGPoint?, meters: Double) {
+        guard let me, meters < 30 else { return }
+        // ponytail: bearing relative to map north (no compass); real UWB gives device-relative direction.
+        let az = atan2(f.at.x - me.x, -(f.at.y - me.y))
+        finder.simulate(distance: Float(meters), azimuth: meters > 0.3 ? Float(az) : nil)
+    }
+
+    private func distance(_ a: CGPoint, _ b: CGPoint?) -> Double {
+        guard let b else { return .infinity }
+        return hypot(a.x - b.x, a.y - b.y) * Self.metersPerPoint
+    }
+
+    private func sendLocation(_ f: Friend) {
+        let c = SiteMap.coordinate(f.at)
+        let fix = Fix(lat: c.latitude, lon: c.longitude, accuracy: 6,
+                      timestamp: .now.addingTimeInterval(-(f.frozenFixAge ?? 0)), battery: f.frozenFixAge == nil ? 0.64 : 0.11)
+        send(.loc(memberId: f.id, name: f.name, color: f.color, fix: fix), from: f)
+    }
+
+    private func send(_ payload: Payload, from f: Friend) {
+        guard var p = try? crypto.packet(payload, sender: f.eph) else { return }
+        p.ttl -= min(f.hops, p.ttl - 1)          // arrives "through" N phones
+        inject(p.encoded)
+    }
+
+    private static func now() -> Date { Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down)) }
+}

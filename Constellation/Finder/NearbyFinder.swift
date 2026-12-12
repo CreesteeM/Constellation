@@ -20,6 +20,7 @@ final class NearbyFinder: NSObject {
 
     @ObservationIgnored private var session: NISession?
     @ObservationIgnored private var peerTokenData: Data?
+    @ObservationIgnored private(set) var isSimulated = false
 
     static var supportsDistance: Bool { NISession.deviceCapabilities.supportsPreciseDistanceMeasurement }
     static var supportsDirection: Bool { NISession.deviceCapabilities.supportsDirectionMeasurement }
@@ -43,7 +44,23 @@ final class NearbyFinder: NSObject {
         run()
     }
 
+    /// Demo: a simulated friend; distance/direction come from `simulate`.
+    func startSimulated(_ member: UUID) {
+        stop()
+        peer = member
+        isSimulated = true
+        state = .waiting
+    }
+
+    func simulate(distance: Float, azimuth: Float?) {
+        guard isSimulated else { return }
+        state = .ranging
+        self.distance = distance
+        self.azimuth = azimuth
+    }
+
     func stop() {
+        isSimulated = false
         session?.invalidate()
         session = nil
         peer = nil

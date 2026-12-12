@@ -16,6 +16,7 @@ final class ConstellationStore {
     private(set) var neighborCount = 0
     private(set) var demoMode = false
     private(set) var demoAnchor: Date?
+    private(set) var simulatedFriends = false
     private(set) var recap = RecapStats()
     private(set) var unread = 0
     /// Someone started a UWB search for us.
@@ -35,6 +36,7 @@ final class ConstellationStore {
     @ObservationIgnored private var gpsFix: Fix?
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var tick = 0
+    @ObservationIgnored private var sim: SimulatedFriends?
 
     static let staleAfter: TimeInterval = 10 * 60
     static let stretchedLineMeters = 150.0
@@ -91,6 +93,7 @@ final class ConstellationStore {
     }
 
     func leaveGroup() {
+        if simulatedFriends { toggleSimulatedFriends() }
         liveActivity.end()
         finder.stop()
         group = nil; members = [:]; messages = []; meetingPoint = nil; recap = RecapStats()
@@ -105,6 +108,7 @@ final class ConstellationStore {
         let msg = ChatMessage(id: UUID(), from: me.id, to: to, preset: preset, timestamp: Self.wholeSecond(.now))
         messages.append(msg)
         originate(.msg(msg))
+        sim?.react(to: msg)
         save()
     }
 
@@ -113,6 +117,7 @@ final class ConstellationStore {
         let p = MeetingPoint(lat: lat, lon: lon, label: label, setBy: me.id, timestamp: Self.wholeSecond(.now))
         meetingPoint = p
         originate(.meet(p))
+        sim?.meetingPointChanged(p)
         save()
         syncLiveActivity(force: true)
     }
@@ -122,6 +127,7 @@ final class ConstellationStore {
         demoAnchor = demoMode ? .now : nil
         if demoMode, myFix.map(SiteMap.contains) != true { setDemoPosition(SiteMap.demoStart.latitude, SiteMap.demoStart.longitude) }
         if !demoMode, let gpsFix { myFix = gpsFix }
+        if !demoMode, simulatedFriends { toggleSimulatedFriends() }
         save()
         syncLiveActivity(force: true)
     }
@@ -135,7 +141,32 @@ final class ConstellationStore {
 
     func startFinding(_ member: UUID) {
         incomingFinder = nil
-        finder.start(with: member)
+        if let sim, sim.contains(member) { sim.approach(member) } else { finder.start(with: member) }
+    }
+
+    func stopFinding() {
+        sim?.stopApproach()
+        finder.stop()
+    }
+
+    /// Demo fallback (SPEC §8.5 level 2): fictive friends over the real packet pipeline.
+    func toggleSimulatedFriends() {
+        if let sim {
+            sim.stop()
+            self.sim = nil
+            simulatedFriends = false
+            for id in SimulatedFriends.ids { members[id] = nil; latestLocPacket[id] = nil }
+            messages.removeAll { SimulatedFriends.ids.contains($0.from) }
+            save()
+            return
+        }
+        guard let crypto else { return }
+        if !demoMode { toggleDemo() }
+        simulatedFriends = true
+        sim = SimulatedFriends(crypto: crypto, finder: finder,
+                               inject: { [weak self] data in self?.receive(data) },
+                               rssi: { [weak self] eph, rssi in self?.updateRSSI(eph: eph, rssi: rssi) },
+                               myPoint: { [weak self] in self?.myFix.flatMap { SiteMap.contains($0) ? SiteMap.point($0) : nil } })
     }
 
     func markMessagesRead() { unread = 0 }
@@ -365,8 +396,8 @@ final class ConstellationStore {
         // Night data auto-expires after 24 h (SPEC §6.10).
         guard Date.now.timeIntervalSince(s.savedAt) < 86400 else { return }
         group = s.group
-        members = Dictionary(uniqueKeysWithValues: s.members.map { var m = $0; m.proximity = .outOfRange; m.rssi = nil; return (m.id, m) })
-        messages = s.messages
+        members = Dictionary(uniqueKeysWithValues: s.members.filter { !SimulatedFriends.ids.contains($0.id) }.map { var m = $0; m.proximity = .outOfRange; m.rssi = nil; return (m.id, m) })
+        messages = s.messages.filter { !SimulatedFriends.ids.contains($0.from) }
         meetingPoint = s.meetingPoint
         recap = s.recap
     }

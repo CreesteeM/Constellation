@@ -52,7 +52,7 @@ struct FinderView: View {
                 VStack(spacing: 8) {
                     Text(m?.proximity.label ?? "").font(.system(size: 17, weight: .semibold))
                     ProximityBar(proximity: m?.proximity ?? .outOfRange).frame(width: 200)
-                    Text(statusText(finder.state, hasDirection: finder.azimuth != nil))
+                    Text(found ? "" : statusText(finder.state, hasDirection: finder.azimuth != nil))
                         .font(.system(size: 14)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
                 }
                 Spacer()
@@ -77,7 +77,7 @@ struct FinderView: View {
             pulse = true
             if store.finder.peer != memberId || store.finder.state == .idle { store.startFinding(memberId) }
         }
-        .onDisappear { store.finder.stop() }
+        .onDisappear { store.stopFinding() }
     }
 
     private func glowOpacity(_ d: Float?) -> Double {

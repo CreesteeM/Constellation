@@ -21,53 +21,9 @@ struct MapScreen: View {
     @State private var viewSize: CGSize = .zero
 
     var body: some View {
-        GeometryReader { geo in
-            let t = MapTransform(view: geo.size, zoom: zoom, offset: offset)
-            ZStack {
-                Nibiru.bg.ignoresSafeArea()
-                TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
-                    Canvas { ctx, _ in
-                        SiteMapDrawing.draw(in: &ctx, t: t)
-                        drawConstellation(in: &ctx, t: t, time: tl.date.timeIntervalSinceReferenceDate)
-                    }
-                }
+        ZStack {
+            GeometryReader { geo in mapLayer(geo.size) }
                 .ignoresSafeArea()
-
-                if let p = store.meetingPoint {
-                    MeetingPin(label: p.label).position(t.screen(SiteMap.point(lat: p.lat, lon: p.lon)))
-                }
-                ForEach(store.sortedMembers) { m in
-                    if let f = m.fix {
-                        memberStar(m, fix: f).position(t.screen(SiteMap.point(f)))
-                    }
-                }
-                if let f = store.myFix, SiteMap.contains(f), let me = store.me {
-                    StarBadge(initial: me.name, colorIndex: me.colorIndex, isMe: true)
-                        .allowsHitTesting(false)
-                        .position(t.screen(SiteMap.point(f)))
-                }
-                if placingPin {
-                    Image(systemName: "plus").font(.system(size: 28, weight: .light)).foregroundStyle(Nibiru.pink)
-                        .position(x: geo.size.width / 2, y: geo.size.height / 2)
-                        .allowsHitTesting(false)
-                }
-            }
-            .contentShape(.rect)
-            .onTapGesture(count: 1, coordinateSpace: .local) { loc in
-                guard store.demoMode, !placingPin else { return }
-                let c = SiteMap.coordinate(t.site(loc))
-                store.setDemoPosition(c.latitude, c.longitude)
-            }
-            .gesture(SimultaneousGesture(
-                DragGesture(minimumDistance: 4)
-                    .onChanged { offset = CGSize(width: baseOffset.width + $0.translation.width,
-                                                 height: baseOffset.height + $0.translation.height) }
-                    .onEnded { _ in baseOffset = offset },
-                MagnifyGesture()
-                    .onChanged { zoom = min(4, max(0.6, baseZoom * $0.magnification)) }
-                    .onEnded { _ in baseZoom = zoom }))
-            .onAppear { viewSize = geo.size; recenter() }
-            .onChange(of: geo.size) { viewSize = geo.size }
         }
         .overlay(alignment: .top) { topBar }
         .overlay(alignment: .trailing) { if !placingPin { toolbar } }
@@ -86,23 +42,72 @@ struct MapScreen: View {
         .onAppear { store.syncLiveActivity(force: true) }
     }
 
+    /// Full-screen map; Canvas and star views share one coordinate space.
+    private func mapLayer(_ size: CGSize) -> some View {
+        let t = MapTransform(view: size, zoom: zoom, offset: offset)
+        return ZStack {
+            Nibiru.bg
+            TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
+                Canvas { ctx, _ in
+                    SiteMapDrawing.draw(in: &ctx, t: t)
+                    drawConstellation(in: &ctx, t: t, time: tl.date.timeIntervalSinceReferenceDate)
+                }
+            }
+            if let p = store.meetingPoint {
+                MeetingPin(label: p.label).position(t.screen(SiteMap.point(lat: p.lat, lon: p.lon)))
+            }
+            ForEach(store.sortedMembers) { m in
+                if let f = m.fix {
+                    memberStar(m, fix: f).position(t.screen(SiteMap.point(f)))
+                }
+            }
+            if let f = store.myFix, SiteMap.contains(f), let me = store.me {
+                StarBadge(initial: me.name, colorIndex: me.colorIndex, isMe: true)
+                    .allowsHitTesting(false)
+                    .position(t.screen(SiteMap.point(f)))
+            }
+            if placingPin {
+                Image(systemName: "plus").font(.system(size: 28, weight: .light)).foregroundStyle(Nibiru.pink)
+                    .position(x: size.width / 2, y: size.height / 2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .contentShape(.rect)
+        .onTapGesture(count: 1, coordinateSpace: .local) { loc in
+            guard store.demoMode, !placingPin else { return }
+            let c = SiteMap.coordinate(t.site(loc))
+            store.setDemoPosition(c.latitude, c.longitude)
+        }
+        .gesture(SimultaneousGesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { offset = CGSize(width: baseOffset.width + $0.translation.width,
+                                             height: baseOffset.height + $0.translation.height) }
+                .onEnded { _ in baseOffset = offset },
+            MagnifyGesture()
+                .onChanged { zoom = min(4, max(0.6, baseZoom * $0.magnification)) }
+                .onEnded { _ in baseZoom = zoom }))
+        .onAppear { viewSize = size; recenter() }
+        .onChange(of: size) { viewSize = size }
+    }
+
     // MARK: - Stars and lines
 
     private func memberStar(_ m: Member, fix: Fix) -> some View {
         let stale = Date.now.timeIntervalSince(fix.timestamp) > ConstellationStore.staleAfter
         let meters = store.distance(to: m).map { " • \(Self.meters($0))" } ?? ""
-        return VStack(spacing: 4) {
-            StarBadge(initial: m.name, colorIndex: m.colorIndex)
-            Text("\(m.name)\(meters) • \(fix.timestamp.ageText())")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Nibiru.text.opacity(0.85))
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .background(.black.opacity(0.55), in: .capsule)
-                .fixedSize()
-        }
-        .opacity(stale ? 0.45 : 1)
-        .offset(y: 12)
-        .onTapGesture { selected = m.id }
+        return StarBadge(initial: m.name, colorIndex: m.colorIndex)
+            .overlay(alignment: .top) {
+                Text("\(m.name)\(meters) • \(fix.timestamp.ageText())")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Nibiru.text.opacity(0.85))
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(.black.opacity(0.55), in: .capsule)
+                    .fixedSize()
+                    .offset(y: 32)
+            }
+            .opacity(stale ? 0.45 : 1)
+            .contentShape(.circle.inset(by: -12))
+            .onTapGesture { selected = m.id }
     }
 
     private func drawConstellation(in ctx: inout GraphicsContext, t: MapTransform, time: Double) {
@@ -210,6 +215,8 @@ struct MapScreen: View {
                 Menu {
                     Button("Recap-ul serii", systemImage: "sparkles") { showRecap = true }
                     Button(store.demoMode ? "Oprește modul demo" : "Mod demo", systemImage: "wand.and.stars") { store.toggleDemo() }
+                    Button(store.simulatedFriends ? "Oprește prietenii simulați" : "Prieteni simulați",
+                           systemImage: "person.2.wave.2") { store.toggleSimulatedFriends() }
                     Button("Ieși din constelație", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { store.leaveGroup() }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
