@@ -16,7 +16,7 @@
 | Nume | Licență | Unde |
 |---|---|---|
 | MapLibre GL JS (versiune fixată) | BSD-3-Clause | `dashboard/vendor/` |
-| Space Grotesk | SIL OFL 1.1 | `Constellation/Resources/` |
+| Space Grotesk (variable, google/fonts) | SIL OFL 1.1 | `Shared/Fonts/` (+ `SpaceGrotesk-OFL.txt`) |
 
 ## Date
 - Program, artiști, poziții, heatmap, SOS: **fictive**.

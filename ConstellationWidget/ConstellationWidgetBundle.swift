@@ -15,13 +15,14 @@ struct ConstellationLiveActivity: Widget {
         ActivityConfiguration(for: ConstellationActivityAttributes.self) { context in
             HStack {
                 VStack(alignment: .leading) {
-                    Text("URMĂTORUL SET").font(.caption)
-                    Text(context.state.nextSetArtist).bold()
+                    Text("URMĂTORUL SET").font(.caption.bold()).foregroundStyle(Nibiru.pinkText)
+                    Text(context.state.nextSetArtist).bold().foregroundStyle(Nibiru.text)
                 }
                 Spacer()
                 Text(timerInterval: Date.now...max(Date.now, context.state.nextSetStart), countsDown: true)
-                    .monospacedDigit()
-                    .frame(width: 70)
+                    .font(Nibiru.number(28))
+                    .foregroundStyle(Nibiru.text)
+                    .frame(width: 96)
             }
             .padding()
             .activityBackgroundTint(.black.opacity(0.8))
@@ -33,13 +34,13 @@ struct ConstellationLiveActivity: Widget {
                         .monospacedDigit()
                 }
             } compactLeading: {
-                Image(systemName: "star.fill")
+                Image(systemName: "star.fill").foregroundStyle(Nibiru.pink)
             } compactTrailing: {
                 Text(timerInterval: Date.now...max(Date.now, context.state.nextSetStart), countsDown: true)
                     .monospacedDigit()
                     .frame(width: 44)
             } minimal: {
-                Image(systemName: "star.fill")
+                Image(systemName: "star.fill").foregroundStyle(Nibiru.pink)
             }
         }
     }

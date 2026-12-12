@@ -33,6 +33,7 @@ targets:
       path: Config/Constellation-Info.plist
       properties:
         CFBundleDisplayName: Constellation
+        UIAppFonts: [SpaceGrotesk.ttf]
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -62,6 +63,7 @@ targets:
       path: Config/ConstellationWidget-Info.plist
       properties:
         CFBundleDisplayName: Constellation
+        UIAppFonts: [SpaceGrotesk.ttf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
