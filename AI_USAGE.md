@@ -9,6 +9,7 @@
 ## Module generate sau asistate de AI
 | Modul / folder | Generat / asistat | Agent | Note |
 |---|---|---|---|
+| `Constellation/Map/`, `ConstellationTests/StarLayoutTests.swift` | asistat | Codex GPT-6 | Mișcare sincronizată a stelelor și liniilor, încadrare și poziționare a etichetelor, teste pentru deplasări și coliziuni |
 | `dashboard/index.html` | asistat | Codex GPT-6 | Demo offline cu date simulate și conectare la gateway doar pentru adresele cu token de sesiune |
 | `ConstellationWidget/`, `Constellation/LiveActivity/`, `ConstellationTests/ActivityAttributesTests.swift` | asistat | Codex GPT-6 | Afișarea prietenului apropiat, a distanței și a punctului de întâlnire în Live Activity, test pentru frecvența actualizărilor |
 | `Constellation/Core/ConstellationStore.swift`, `ConstellationTests/DemoTests.swift` | asistat | Codex GPT-6 | Poziții distincte și cronometru comun în demo, separarea prietenilor simulați de grupul real, resetarea între repetiții și teste cu două instanțe ale aplicației |
