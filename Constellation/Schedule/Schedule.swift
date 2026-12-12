@@ -1,9 +1,8 @@
 import Foundation
 
-/// A NIBIRU night built from nibiru.net (researched 12 dec 2026): Galaxia Festival on Nibiru Arena
-/// (2026 lineup + 2027 headliners Becky G, Lucenzo), Promenada's NIBIRU Center Stage (22:00–23:00) and
-/// Berăria Nibiru (22:00–00:00). Times on Arena are illustrative; the 2027 programme isn't published yet.
-/// Demo mode shifts the night so the next set starts 3 minutes after activation.
+/// A NIBIRU night with fictional artists (HACKSTAGE rules: test data only fictional, no third-party names).
+/// Venues and festivals are NIBIRU's own (Galaxia on Nibiru Arena, Promenada's Center Stage, Berăria Nibiru);
+/// times are illustrative. Demo mode shifts the night so the next set starts 3 minutes after activation.
 nonisolated struct ScheduleItem: Identifiable, Hashable, Sendable {
     let id: Int
     let festival: String
@@ -16,20 +15,20 @@ nonisolated struct ScheduleItem: Identifiable, Hashable, Sendable {
 nonisolated enum Schedule {
     /// (start hour offset from 18:00, minutes, artist, stage, festival)
     static let night: [(h: Double, mins: Double, artist: String, stage: String, festival: String)] = [
-        (0.0, 60, "Antonia", "Nibiru Arena", "Galaxia"),
-        (1.0, 60, "Lucenzo", "Nibiru Arena", "Galaxia"),
-        (2.0, 60, "GORDO", "Nibiru Arena", "Galaxia"),
-        (3.0, 60, "Inna", "Nibiru Arena", "Galaxia"),
-        (4.0, 60, "Irina Rimes", "Center Stage", "Promenada Nibiru"),
-        (4.0, 120, "BDLP", "Berăria Nibiru", "Berăria Nibiru"),
-        (4.5, 75, "Becky G", "Nibiru Arena", "Galaxia"),
-        (6.0, 75, "DJ Snake", "Nibiru Arena", "Galaxia"),
-        (7.5, 60, "Timmy Trumpet", "Nibiru Arena", "Galaxia"),
-        (8.5, 60, "Salvatore Ganacci", "Nibiru Arena", "Galaxia"),
+        (0.0, 60, "Ilinca Lumen", "Nibiru Arena", "Galaxia"),
+        (1.0, 60, "Vega Vox", "Nibiru Arena", "Galaxia"),
+        (2.0, 60, "Kosmo Duo", "Nibiru Arena", "Galaxia"),
+        (3.0, 60, "Astra Nova", "Nibiru Arena", "Galaxia"),
+        (4.0, 60, "Mara Polaris", "Center Stage", "Promenada Nibiru"),
+        (4.0, 120, "Fanfara Meteor", "Berăria Nibiru", "Berăria Nibiru"),
+        (4.5, 75, "Zara Zenit", "Nibiru Arena", "Galaxia"),
+        (6.0, 75, "DJ Perigeu", "Nibiru Arena", "Galaxia"),
+        (7.5, 60, "Trompeta Orion", "Nibiru Arena", "Galaxia"),
+        (8.5, 60, "Echinox", "Nibiru Arena", "Galaxia"),
     ]
 
     /// Demo order: headliners first so the pitch countdown lands on a big name.
-    static let demoOrder = ["Becky G", "Irina Rimes", "DJ Snake", "BDLP", "Inna", "Timmy Trumpet"]
+    static let demoOrder = ["Zara Zenit", "Mara Polaris", "DJ Perigeu", "Fanfara Meteor", "Astra Nova", "Trompeta Orion"]
 
     static func items(now: Date = .now, demoAnchor: Date? = nil) -> [ScheduleItem] {
         if let demoAnchor {

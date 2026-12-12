@@ -1723,33 +1723,10 @@ enum SiteTerrainData {
     static let roofPath = makePath(roof, smooth: false)
     static let violetPath = makePath(violet, smooth: false)
     static let pinkPath = makePath(pink, smooth: false)
-    static let waterPath = makePath(water, smooth: true)
-    static let seaEdgePath: Path = {
-        let p = CGMutablePath()
-        p.move(to: CGPoint(x: 3695, y: 0)); p.addLine(to: CGPoint(x: 3840, y: 0)); p.addLine(to: CGPoint(x: 3840, y: 2016)); p.addLine(to: CGPoint(x: 3485, y: 2016))
-        p.addCurve(to: CGPoint(x: 3540, y: 1710), control1: CGPoint(x: 3500, y: 1910), control2: CGPoint(x: 3525, y: 1800))
-        p.addCurve(to: CGPoint(x: 3570, y: 1300), control1: CGPoint(x: 3560, y: 1600), control2: CGPoint(x: 3570, y: 1450))
-        p.addCurve(to: CGPoint(x: 3580, y: 850), control1: CGPoint(x: 3590, y: 1100), control2: CGPoint(x: 3568, y: 980))
-        p.addCurve(to: CGPoint(x: 3610, y: 460), control1: CGPoint(x: 3582, y: 690), control2: CGPoint(x: 3600, y: 570))
-        p.addCurve(to: CGPoint(x: 3695, y: 0), control1: CGPoint(x: 3640, y: 250), control2: CGPoint(x: 3680, y: 100)); p.closeSubpath()
-        return Path(p)
-    }()
-    static let beachPath: Path = {
-        let p = CGMutablePath()
-        p.move(to: CGPoint(x: 3550, y: 250)); p.addLine(to: CGPoint(x: 3690, y: 250))
-        p.addCurve(to: CGPoint(x: 3610, y: 460), control1: CGPoint(x: 3675, y: 340), control2: CGPoint(x: 3640, y: 410))
-        p.addCurve(to: CGPoint(x: 3570, y: 1300), control1: CGPoint(x: 3590, y: 700), control2: CGPoint(x: 3560, y: 980))
-        p.addCurve(to: CGPoint(x: 3485, y: 2016), control1: CGPoint(x: 3570, y: 1570), control2: CGPoint(x: 3520, y: 1840))
-        p.addLine(to: CGPoint(x: 3335, y: 2016))
-        p.addCurve(to: CGPoint(x: 3430, y: 1300), control1: CGPoint(x: 3360, y: 1790), control2: CGPoint(x: 3400, y: 1540))
-        p.addCurve(to: CGPoint(x: 3550, y: 250), control1: CGPoint(x: 3460, y: 900), control2: CGPoint(x: 3500, y: 500))
-        p.closeSubpath(); return Path(p)
-    }()
-    static let wavePath: Path = {
-        let p = CGMutablePath()
-        for row in 0..<26 { let y = CGFloat(28 + row * 76); for col in 0..<5 { let x = CGFloat(3665 + col * 48); let yy = y + CGFloat((col % 2) * 9); p.move(to: CGPoint(x: x, y: yy)); p.addCurve(to: CGPoint(x: x + 36, y: yy), control1: CGPoint(x: x + 10, y: yy - 8), control2: CGPoint(x: x + 26, y: yy + 8)) } }
-        return Path(p)
-    }()
+    // The final 25-point polygon in `water` is the hand-traced ocean edge from the
+    // festival illustration. Omit it so SiteTerrain can render the shared OSM coastline;
+    // the preceding water polygons are inland ponds and stay part of the site artwork.
+    static let waterPath = makePath(Array(water.dropLast(51)), smooth: true)
     static let railGuidePath: Path = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 1407, y: 0)); p.addLine(to: CGPoint(x: 1407, y: 2016)); p.move(to: CGPoint(x: 1458, y: 0)); p.addLine(to: CGPoint(x: 1458, y: 2016))

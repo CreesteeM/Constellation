@@ -45,6 +45,7 @@ final class ConstellationStore {
     @ObservationIgnored private var savedGossip = Data()
     @ObservationIgnored private var sim: SimulatedFriends?
     @ObservationIgnored private var demoSyncTimestamp: UInt32 = 0
+    @ObservationIgnored private var lastReunionAt: [UUID: Date] = [:]
 
     static let staleAfter: TimeInterval = 10 * 60
     static let stretchedLineMeters = 150.0
@@ -212,6 +213,14 @@ final class ConstellationStore {
     func stopFinding() {
         sim?.stopApproach()
         finder.stop()
+    }
+
+    func markReunion(with id: UUID) {
+        let now = Date.now
+        guard now.timeIntervalSince(lastReunionAt[id] ?? .distantPast) >= 2 * 60 else { return }
+        lastReunionAt[id] = now
+        recap.reunions += 1
+        save()
     }
 
     /// Demo fallback (SPEC §8.5 level 2): fictive friends over the real packet pipeline.

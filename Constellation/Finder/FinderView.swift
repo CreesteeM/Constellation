@@ -20,6 +20,7 @@ struct FinderView: View {
         let color = Nibiru.star(m?.colorIndex ?? 0)
         let d = finder.distance
         let found = (d ?? .infinity) < 1
+        let proximity = rangingProximity(finder) ?? m?.proximity ?? .outOfRange
 
         ZStack {
             if cameraPreview {
@@ -166,17 +167,18 @@ struct FinderView: View {
 
                 VStack(spacing: 8) {
                     if !cameraPreview {
-                        Text(m?.proximity.label ?? "").font(.system(size: 17, weight: .semibold))
-                        ProximityBar(proximity: m?.proximity ?? .outOfRange).frame(width: 200)
+                        Text(proximity.label).font(.system(size: 17, weight: .semibold))
+                        ProximityBar(proximity: proximity).frame(width: 200)
                     }
                     Text(cameraPreview ? "" : (found ? "" : statusText(finder.state, hasDirection: finder.azimuth != nil)))
                         .font(.system(size: 14)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
-                    if !found && !cameraPreview {
-                        Text("Ține Constellation deschisă pe ambele telefoane. Pentru direcție, apropiați-vă la câțiva metri, ține telefonul vertical cu camera din spate spre coleg și rotește-te încet.")
+                    if !found && !cameraPreview && finder.azimuth == nil {
+                        Text("Ține telefonul vertical și rotește-te încet")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Nibiru.textMuted)
                             .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .padding(.top, 4)
                     }
                 }
@@ -198,7 +200,7 @@ struct FinderView: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.nibiruPink)
+                        .buttonStyle(.nibiruGlass)
                         .accessibilityHint("Arată imaginea camerei cu o săgeată animată spre coleg.")
 
                         if cameraPreview && !DataScannerViewController.isSupported {
@@ -217,6 +219,9 @@ struct FinderView: View {
         }
         .sensoryFeedback(.impact(weight: .heavy), trigger: found) { _, new in new }
         .sensoryFeedback(.impact(weight: .light), trigger: Int(d ?? 0))
+        .onChange(of: found) { _, isFound in
+            if isFound { store.markReunion(with: memberId) }
+        }
         .onAppear {
             pulse = true
             if store.finder.peer != memberId || store.finder.state == .idle { store.startFinding(memberId) }
@@ -248,6 +253,14 @@ struct FinderView: View {
         .frame(maxWidth: 340)
         .background(Nibiru.card, in: .rect(cornerRadius: 26))
         .overlay(RoundedRectangle(cornerRadius: 26).stroke(Nibiru.pinkBorder, lineWidth: 1))
+    }
+
+    private func rangingProximity(_ finder: NearbyFinder) -> Proximity? {
+        guard finder.state == .ranging, let distance = finder.distance else { return nil }
+        if distance < 3 { return .veryClose }
+        if distance < 10 { return .near }
+        if distance < 30 { return .far }
+        return .outOfRange
     }
 
     private func glowOpacity(_ d: Float?) -> Double {
