@@ -7,9 +7,11 @@ enum SiteTerrain {
         let origin = point(0, 0)
         ctx.concatenate(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: origin.x, ty: origin.y))
 
+        drawSurroundings(in: &ctx)
         let bounds = Path(CGRect(x: 0, y: 0, width: 3840, height: 2016))
         let layeredFill = FillStyle(eoFill: true)
-        ctx.fill(bounds, with: .color(Color(hex: 0x101714)))
+        // Use the surrounding land tone here too; the venue artwork should not sit inside a dark tile.
+        ctx.fill(bounds, with: .color(Color(hex: 0x1D3A27)))
         ctx.fill(SiteTerrainData.pathPath, with: .color(Color(hex: 0x4E483F)))
         ctx.fill(SiteTerrainData.greenPath, with: .color(Color(hex: 0x1D3A27)), style: layeredFill)
         ctx.fill(SiteTerrainData.beachPath, with: .color(Color(hex: 0x3A3226)))
@@ -29,8 +31,94 @@ enum SiteTerrain {
             ctx.stroke(SiteTerrainData.pathPath, with: .color(Color(hex: 0xD6C7AB).opacity(0.35)), lineWidth: 1 / max(k, 0.001))
         }
         drawPlanets(in: &ctx)
+        drawEdgeBlend(in: &ctx)
         drawLabels(in: &ctx, inverseScale: 1 / max(k, 0.001))
         _ = size
+    }
+
+    /// OSM surroundings projected into the same local coordinate system as the venue map.
+    /// The venue itself is painted afterward, keeping its illustrated detail above context.
+    private static func drawSurroundings(in ctx: inout GraphicsContext) {
+        let backdrop = Path(CGRect(x: -12_000, y: -12_000, width: 28_000, height: 28_000))
+        // Continue the same green ground used by the illustrated festival map beyond its bounds.
+        ctx.fill(backdrop, with: .color(Color(hex: 0x1D3A27)))
+
+        // Continue the real shoreline out to sea, using OpenStreetMap coastline geometry.
+        for coastline in SiteContextData.coast where coastline.count > 1 {
+            var sea = Path()
+            sea.addLines(coastline)
+            sea.addLine(to: CGPoint(x: 8_000, y: coastline.last!.y))
+            sea.addLine(to: CGPoint(x: 8_000, y: coastline[0].y))
+            sea.closeSubpath()
+            ctx.fill(sea, with: .color(Color(hex: 0x102B3B)))
+        }
+
+        fill(SiteContextData.green, color: Color(hex: 0x2A5A38).opacity(0.72), in: &ctx)
+        fill(SiteContextData.sand, color: Color(hex: 0x3A3226), in: &ctx)
+        fill(SiteContextData.water, color: Color(hex: 0x102B3B), in: &ctx)
+
+        var buildings = Path()
+        for footprint in SiteContextData.buildings where footprint.count > 2 {
+            buildings.addLines(footprint)
+            buildings.closeSubpath()
+        }
+        ctx.fill(buildings, with: .color(Color(hex: 0x2B2233).opacity(0.9)), style: FillStyle(eoFill: true))
+        ctx.stroke(buildings, with: .color(Color(hex: 0x4A3A54).opacity(0.66)), lineWidth: 3)
+
+        let coast = path(SiteContextData.coast)
+        ctx.stroke(coast, with: .color(Color(hex: 0x102B3B)), style: StrokeStyle(lineWidth: 24, lineCap: .round))
+        ctx.stroke(coast, with: .color(Color(hex: 0x78BDD0).opacity(0.35)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+
+        let rail = path(SiteContextData.rail)
+        ctx.stroke(rail, with: .color(Color(hex: 0x22262E)), style: StrokeStyle(lineWidth: 18, lineCap: .round))
+        ctx.stroke(rail, with: .color(Color(hex: 0xA8A9A3).opacity(0.72)), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [24, 16]))
+
+        let majorRoads = path(SiteContextData.majorRoad)
+        ctx.stroke(majorRoads, with: .color(Color(hex: 0x22262E)), style: StrokeStyle(lineWidth: 27, lineCap: .round, lineJoin: .round))
+        ctx.stroke(majorRoads, with: .color(Color(hex: 0x4A505C)), style: StrokeStyle(lineWidth: 12, lineCap: .round, lineJoin: .round))
+        let localRoads = path(SiteContextData.localRoad)
+        ctx.stroke(localRoads, with: .color(Color(hex: 0x22262E)), style: StrokeStyle(lineWidth: 19, lineCap: .round, lineJoin: .round))
+        ctx.stroke(localRoads, with: .color(Color(hex: 0x4A505C).opacity(0.9)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+        ctx.stroke(path(SiteContextData.paths), with: .color(Color(hex: 0xD6C7AB).opacity(0.35)), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [22, 14]))
+    }
+
+    private static func fill(_ features: [[CGPoint]], color: Color, in ctx: inout GraphicsContext) {
+        for points in features where points.count > 2 {
+            var area = Path()
+            area.addLines(points)
+            area.closeSubpath()
+            ctx.fill(area, with: .color(color))
+        }
+    }
+
+    private static func path(_ features: [[CGPoint]]) -> Path {
+        var result = Path()
+        for points in features where points.count > 1 {
+            result.addLines(points)
+        }
+        return result
+    }
+
+    /// Softly blends the venue illustration into its real surroundings instead of exposing
+    /// the hard rectangular edge of the source map on a full-screen phone layout.
+    private static func drawEdgeBlend(in ctx: inout GraphicsContext) {
+        let edge = Color(hex: 0x1D3A27)
+        let sea = Color(hex: 0x102B3B)
+        let fade: CGFloat = 320
+        let width: CGFloat = 3840
+        let height: CGFloat = 2016
+        ctx.fill(Path(CGRect(x: 0, y: 0, width: width, height: fade)),
+                 with: .linearGradient(Gradient(colors: [edge, edge.opacity(0)]),
+                                       startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: fade)))
+        ctx.fill(Path(CGRect(x: 0, y: height - fade, width: width, height: fade)),
+                 with: .linearGradient(Gradient(colors: [edge.opacity(0), edge]),
+                                       startPoint: CGPoint(x: 0, y: height - fade), endPoint: CGPoint(x: 0, y: height)))
+        ctx.fill(Path(CGRect(x: 0, y: 0, width: fade, height: height)),
+                 with: .linearGradient(Gradient(colors: [edge, edge.opacity(0)]),
+                                       startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: fade, y: 0)))
+        ctx.fill(Path(CGRect(x: width - fade, y: 0, width: fade, height: height)),
+                 with: .linearGradient(Gradient(colors: [sea.opacity(0), sea]),
+                                       startPoint: CGPoint(x: width - fade, y: 0), endPoint: CGPoint(x: width, y: 0)))
     }
 
     private static func drawLabels(in ctx: inout GraphicsContext, inverseScale: CGFloat) {

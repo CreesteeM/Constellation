@@ -15,7 +15,10 @@ struct MapScreen: View {
     @State private var messageTo: UUID?
     @State private var showInvite = false
     @State private var showRecap = false
+    @State private var showAbout = false
     @State private var placingPin = false
+    @State private var pinSitePoint: CGPoint?
+    @State private var showFriends = false
     @State private var pinLabel = SiteMap.meetingLabels[0]
     @State private var finding: UUID?
     @State private var viewSize: CGSize = .zero
@@ -49,6 +52,13 @@ struct MapScreen: View {
         .sheet(isPresented: $showMessages) { MessagesSheet(recipient: $messageTo) }
         .sheet(isPresented: $showInvite) { InviteSheet() }
         .sheet(isPresented: $showRecap) { RecapSheet() }
+        .sheet(isPresented: $showAbout) { MapAboutSheet() }
+        .sheet(isPresented: $showFriends) {
+            FriendsListSheet(onFind: { id in
+                showFriends = false
+                finding = id
+            })
+        }
         .fullScreenCover(item: $finding) { id in FinderView(memberId: id) }
         .onAppear { store.syncLiveActivity(force: true) }
         .onChange(of: store.demoMode) { withAnimation(.snappy) { recenter() } }
@@ -58,13 +68,7 @@ struct MapScreen: View {
     private func mapLayer(_ size: CGSize) -> some View {
         let t = MapTransform(view: size, zoom: zoom, offset: offset)
         return ZStack {
-            // Continue the venue palette beyond the drawn map bounds, so panning never
-            // exposes the app's black starfield as an abrupt edge.
-            LinearGradient(
-                colors: [Color(hex: 0x18251F), Color(hex: 0x14252A), Color(hex: 0x102B3B)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            Color(hex: 0x18231E) // fallback; SiteTerrain paints the illustrated surroundings over it
             siteArtwork(t, avoid: Array(chrome.values))
             TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
                 Canvas { ctx, _ in
@@ -73,6 +77,9 @@ struct MapScreen: View {
             }
             if let p = store.meetingPoint {
                 MeetingPin(label: p.label).position(t.screen(SiteMap.point(lat: p.lat, lon: p.lon)))
+            }
+            if placingPin, let pinSitePoint {
+                MeetingPin(label: pinLabel).position(t.screen(pinSitePoint)).allowsHitTesting(false)
             }
             ForEach(store.sortedMembers) { m in
                 if let f = m.fix {
@@ -92,7 +99,11 @@ struct MapScreen: View {
         }
         .contentShape(.rect)
         .onTapGesture(count: 1, coordinateSpace: .local) { loc in
-            guard store.demoMode, !placingPin else { return }
+            if placingPin {
+                pinSitePoint = t.site(loc)
+                return
+            }
+            guard store.demoMode else { return }
             let c = SiteMap.coordinate(t.site(loc))
             store.setDemoPosition(c.latitude, c.longitude)
         }
@@ -216,7 +227,7 @@ struct MapScreen: View {
         if let f = store.myFix, SiteMap.contains(f) {
             target = SiteMap.point(f)
         } else {
-            let festivalFocus = CGRect(x: 1500, y: 430, width: 1750, height: 1450)
+            let festivalFocus = CGRect(x: 1100, y: 120, width: 2500, height: 2350)
             target = CGPoint(x: festivalFocus.midX, y: festivalFocus.midY)
             let fitK = min((usable - 2 * Nibiru.Space.xxl) / festivalFocus.width,
                            (viewSize.height - 320) / festivalFocus.height)
@@ -268,7 +279,12 @@ struct MapScreen: View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
                 toolButton("location.fill", label: "Recentrează harta") { withAnimation(.spring(response: 0.48, dampingFraction: 0.78)) { recenter() } }
-                toolButton("mappin.and.ellipse", label: "Pune punct de întâlnire") { withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { placingPin = true } }
+                toolButton("mappin.and.ellipse", label: "Pune punct de întâlnire") {
+                    pinSitePoint = MapTransform(view: viewSize, zoom: zoom, offset: offset)
+                        .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2))
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { placingPin = true }
+                }
+                toolButton("person.2.fill", label: "Prieteni și locații", badge: store.sortedMembers.count) { showFriends = true }
                 toolButton("message.fill", label: "Mesaje", badge: store.unread) { messageTo = nil; showMessages = true }
                 toolButton("qrcode", label: "Invită prieteni") { showInvite = true }
                 Menu {
@@ -276,6 +292,7 @@ struct MapScreen: View {
                     Button(store.demoMode ? "Oprește modul demo" : "Mod demo", systemImage: "wand.and.stars") { store.toggleDemo() }
                     Button(store.simulatedFriends ? "Oprește prietenii simulați" : "Prieteni simulați",
                            systemImage: "person.2.wave.2") { store.toggleSimulatedFriends() }
+                    Button("Despre aplicație", systemImage: "info.circle") { showAbout = true }
                     Button("Ieși din constelație", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { store.leaveGroup() }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
@@ -337,7 +354,7 @@ struct MapScreen: View {
 
     private var pinBar: some View {
         VStack(spacing: Nibiru.Space.m) {
-            NibiruCaption(text: "Pune punct de întâlnire")
+            NibiruCaption(text: "Atinge harta unde vrei să vă întâlniți")
             ScrollView(.horizontal, showsIndicators: false) {
                 GlassEffectContainer(spacing: 6) {
                     HStack(spacing: 6) {
@@ -348,11 +365,15 @@ struct MapScreen: View {
                 }
             }
             HStack(spacing: Nibiru.Space.m) {
-                Button("Renunță") { withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false } }.buttonStyle(.nibiruGlass)
+                Button("Renunță") {
+                    pinSitePoint = nil
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false }
+                }.buttonStyle(.nibiruGlass)
                 Button("Pune aici") {
-                    let c = SiteMap.coordinate(MapTransform(view: viewSize, zoom: zoom, offset: offset)
+                    let c = SiteMap.coordinate(pinSitePoint ?? MapTransform(view: viewSize, zoom: zoom, offset: offset)
                         .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)))
                     store.setMeetingPoint(lat: c.latitude, lon: c.longitude, label: pinLabel)
+                    pinSitePoint = nil
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false }
                 }
                 .buttonStyle(.nibiruPink)
@@ -361,6 +382,72 @@ struct MapScreen: View {
         .padding(Nibiru.Space.l)
         .background(Nibiru.card.opacity(0.92), in: .rect(cornerRadius: Nibiru.Radius.lg))
         .padding(.horizontal, Nibiru.Space.l)
+    }
+}
+
+private struct FriendsListSheet: View {
+    @Environment(ConstellationStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let onFind: (UUID) -> Void
+
+    var body: some View {
+        VStack(spacing: Nibiru.Space.l) {
+            HStack {
+                Text("Prieteni și locații").nibiruDisplay(26)
+                Spacer()
+                Button("Închide", systemImage: "xmark") { dismiss() }
+                    .labelStyle(.iconOnly).accessibilityLabel("Închide lista de prieteni")
+            }
+            .padding(.top, Nibiru.Space.xl)
+
+            if store.sortedMembers.isEmpty {
+                ContentUnavailableView {
+                    Label("Niciun prieten încă", systemImage: "person.2")
+                } description: {
+                    Text("Activează prietenii simulați ca să testezi harta și ghidarea UWB în demo.")
+                } actions: {
+                    Button("Activează prieteni demo", systemImage: "wand.and.stars") {
+                        store.toggleSimulatedFriends()
+                    }
+                    .buttonStyle(.nibiruPink)
+                }
+                Spacer()
+            } else {
+                List(store.sortedMembers) { member in
+                    Button { onFind(member.id) } label: {
+                        HStack(spacing: Nibiru.Space.m) {
+                            StarBadge(initial: member.name, colorIndex: member.colorIndex)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(member.name).font(.system(size: 16, weight: .bold)).foregroundStyle(Nibiru.text)
+                                if let fix = member.fix {
+                                    let distance = store.distance(to: member).map(MapScreen.meters) ?? "Distanță necunoscută"
+                                    Text("\(distance) • \(fix.timestamp.ageText())")
+                                        .font(.system(size: 12)).foregroundStyle(Nibiru.textMuted)
+                                } else {
+                                    Text("Locație în așteptare").font(.system(size: 12)).foregroundStyle(Nibiru.textMuted)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: "location.north.fill").foregroundStyle(Nibiru.pink)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .listRowBackground(Nibiru.card)
+                    .accessibilityHint("Deschide ghidarea către \(member.name)")
+                }
+                .scrollContentBackground(.hidden)
+                .listStyle(.plain)
+                if store.demoMode && !store.simulatedFriends {
+                    Button("Adaugă prieteni demo", systemImage: "wand.and.stars") {
+                        store.toggleSimulatedFriends()
+                    }
+                    .buttonStyle(.nibiruGlass)
+                }
+            }
+        }
+        .padding(.horizontal, Nibiru.Space.xl)
+        .background(StarfieldBackground(starCount: 45))
+        .presentationDetents([.medium, .large])
     }
 }
 
