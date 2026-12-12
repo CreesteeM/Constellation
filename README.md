@@ -56,6 +56,12 @@ Heatmap-ul și SOS-urile sunt simulate; controalele permit explorarea serii dup�
 
 <p align="center"><img src="docs/screenshots/dashboard.png" alt="Dashboard NIBIRU cu heatmap, SOS simulat, zone aglomerate și controale" width="900"></p>
 
+**Prezentarea Constellation la Kiss FM — Sub25m**
+
+https://github.com/user-attachments/assets/161b92b7-b691-4c62-84f9-b962cc19b875
+
+Fișierul MP4: [descarcă din `docs/screenshots/`](docs/screenshots/constellation_v9_kissfm_sub25MB.mp4).
+
 ## Cum funcționează
 
 ```text
