@@ -43,6 +43,9 @@ targets:
         NSNearbyInteractionUsageDescription: "Ca să-ți arate săgeata spre prietenul aflat la câțiva metri."
         NSCameraUsageDescription: "Ca să scanezi codul QR și, dacă activezi Asistență cameră, să folosească ARKit pentru a îmbunătăți direcția către prietenul pe care îl cauți."
         NSPhotoLibraryAddUsageDescription: "Ca să salvezi recap-ul serii în Poze."
+        NSLocalNetworkUsageDescription: "Conectează-te la gateway-ul local de demo pentru a trimite cererile de ajutor către personal."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         UIBackgroundModes: [bluetooth-central, bluetooth-peripheral, location, nearby-interaction]
     dependencies:
       - target: ConstellationWidget
