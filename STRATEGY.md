@@ -1,7 +1,7 @@
 # Constellation: strategie și aliniere business ↔ tehnic
 
 > Documentul de business al echipei. Se citește împreună cu `SPEC.md`, care e sursa pentru tot ce ține de tehnic.
-> Owner: Robert (business). Tehnic: Cristi. Ultima actualizare: 12 dec 2026, 11:10.
+> Owner: Robert (business). Tehnic: Cristi. Ultima actualizare: 12 dec 2026, 11:20.
 > Regulă: dacă ceva de aici contrazice `SPEC.md`, ne oprim și decidem împreună. Pe scenă există o singură versiune.
 
 ---
@@ -33,6 +33,7 @@
 | Propunere plătită de un brand | **Adunarea** | — |
 | Notificare automată la sosire / plecare | **Am ajuns** | Snap Map (Arrival Notifications, Home Safe) |
 | Avertizări pentru prieteni | **Alerte de grijă** | Life360 / Zenly |
+| Cerere de ajutor către staff | **SOS** | Life360 (SOS) / Find My |
 | Anunț oficial semnat de NIBIRU | **Vocea NIBIRU** | — |
 | Relee fixe pe teren | **Stele fixe** | — |
 | Poză sincron în grup la drop | **Momentul** | BeReal |
@@ -49,16 +50,17 @@ Toate funcționează **offline**: GPS local + mesh BLE criptat cu cheia grupului
 | # | Funcție | Ce face | Criterii atinse | Construiește peste |
 |---|---|---|---|---|
 | **P1** | **Vocea NIBIRU** | Dispeceratul trimite din dashboard un anunț **semnat digital de NIBIRU** („Plaja se închide, mergeți spre ieșirea Nord”). Ajunge la toată lumea prin mesh, cu prioritate maximă, și nu poate fi falsificat (doar cheia NIBIRU semnează). La evacuare, ecranul arată săgeata și culoarea spre ieșirea cea mai apropiată. | Impact, Aplicabilitate, Originalitate | dashboard F8 + gossip F3 (pachet nou `announce`, semnătură Ed25519, TTL mare) |
-| **P2** | **Propunerea** | Pop-up la tot grupul: *„Robert propune: un shot de tequila 🍋 · 📍 Barul de lângă Arena · în 10 min”* + **[Vin] [Nu vin] [Mai târziu]**. Cel care propune alege textul (sugestii sau scris), **meet point-ul pe hartă** și ora. Răspunsurile se numără live („3 vin · 1 nu”). Cine a zis „Vin” vede distanța și butonul „Găsește-l”. | Funcționalitate, Prezentare, Aplicabilitate | presets F6 + meet pin F7 (pachete noi `invite` + `rsvp`) |
-| **P3** | **Stele fixe** | Noduri BLE fixe la scene, baruri, intrări și puncte medicale (telefoane vechi pe priză sau module BLE). Leagă mesh-ul și unde sunt puțini oameni, ca să fie acoperită toată aria. Fiecare poate purta brand. **În demo:** apar pe harta din dashboard cu eticheta „plan pentru pilot”. Opțional: un laptop sau un al treilea telefon în rol de releu. | Impact, Aplicabilitate, venit | gossip F3 (rol „relay-only”, fără UI) |
-| **P4** | **Am ajuns** | Notificare automată la grup când intri sau ieși dintr-o zonă: „Ioana a ajuns la Arena”, „Mihai a ajuns la meet point”, „Ana a ieșit pe poarta Nord”. Geofence local pe harta NIBIRU. Fără să scrie nimeni nimic. | Impact, Funcționalitate | Location + harta + gossip (pachet `arrive`) |
-| **P5** | **Alerte de grijă** | „Bateria lui Mihai: 5%, ultima poziție aici”. „Ioana nu mai e în rază de 30 min (03:00)”. „Andrei a ieșit din festival singur”. Praguri configurabile. | Impact | `Fix.battery` deja există + timestamp-uri |
-| **P6** | **Scânteia** | Apropiați telefoanele (UWB < ~0,3 m sau RSSI foarte puternic, plus scuturare) și ați intrat în aceeași constelație, cu animația „două stele se ating”. Când doi prieteni se întâlnesc fizic, restul grupului primește „Ana și Mihai sunt împreună”. QR-ul (F1) rămâne ca alternativă. | Originalitate, Prezentare | F1 + Finder/NI F4 |
-| **P7** | **Adunarea** | Aceeași componentă ca Propunerea, cu eticheta **„Sponsorizat”**: *„Constelația se strânge la petrecerea [brand] la 23:00, Scena Plajă.”* Trimisă din dashboard. Sponsorul primește numărul agregat de „Vin”. | Aplicabilitate, venit | P2 + dashboard |
-| **P8** | **Recap powered by** | Rama sponsorului pe recap-ul pe care fanii îl postează a doua zi. | Aplicabilitate, Prezentare, venit | Recap F9 |
-| **P9** | **Momentul** | La drop-ul headliner-ului (ora din program), toți din grup primesc „fă o poză acum”. Pozele rămân pe telefon și intră în recap. Poate fi și „Momentul powered by [brand]”. | Originalitate, Prezentare | Schedule + Recap F9 (trigger local, fără transfer de poze prin mesh) |
+| **P2** | **SOS către staff** | Buton SOS (ținut apăsat 3 s, ca să nu fie apăsat din greșeală) cu tipul: **medical / m-am pierdut / siguranță**. Cererea pleacă **criptată cu cheia staff-ului NIBIRU** (doar staff-ul o poate citi) și sare prin mesh și prin Stelele fixe până la cel mai apropiat telefon de staff și la dashboard, cu poziția și ora. Staff-ul apasă **„Preiau”**, iar omul primește înapoi **„Ajutorul vine · Echipa medicală 2 · ~3 min”**, tot offline. Prietenii din constelație primesc și ei alerta. În dashboard: feed SOS live pe hartă, cu stare *nou / preluat / rezolvat*. | Impact (cel mai mare), Aplicabilitate, Funcționalitate | feed-ul SOS simulat din dashboard F8 există deja + S1 din SPEC (pachet `sos` + `sosAck`, cheie publică staff) |
+| **P3** | **Propunerea** | Pop-up la tot grupul: *„Robert propune: un shot de tequila 🍋 · 📍 Barul de lângă Arena · în 10 min”* + **[Vin] [Nu vin] [Mai târziu]**. Cel care propune alege textul (sugestii sau scris), **meet point-ul pe hartă** și ora. Răspunsurile se numără live („3 vin · 1 nu”). Cine a zis „Vin” vede distanța și butonul „Găsește-l”. | Funcționalitate, Prezentare, Aplicabilitate | presets F6 + meet pin F7 (pachete noi `invite` + `rsvp`) |
+| **P4** | **Stele fixe** | Noduri BLE fixe la scene, baruri, intrări și puncte medicale (telefoane vechi pe priză sau module BLE). Leagă mesh-ul și unde sunt puțini oameni, ca să fie acoperită toată aria. Fiecare poate purta brand. **În demo:** apar pe harta din dashboard cu eticheta „plan pentru pilot”. Opțional: un laptop sau un al treilea telefon în rol de releu. | Impact, Aplicabilitate, venit | gossip F3 (rol „relay-only”, fără UI) |
+| **P5** | **Am ajuns** | Notificare automată la grup când intri sau ieși dintr-o zonă: „Ioana a ajuns la Arena”, „Mihai a ajuns la meet point”, „Ana a ieșit pe poarta Nord”. Geofence local pe harta NIBIRU. Fără să scrie nimeni nimic. | Impact, Funcționalitate | Location + harta + gossip (pachet `arrive`) |
+| **P6** | **Alerte de grijă** | „Bateria lui Mihai: 5%, ultima poziție aici”. „Ioana nu mai e în rază de 30 min (03:00)”. „Andrei a ieșit din festival singur”. Praguri configurabile. | Impact | `Fix.battery` deja există + timestamp-uri |
+| **P7** | **Scânteia** | Apropiați telefoanele (UWB < ~0,3 m sau RSSI foarte puternic, plus scuturare) și ați intrat în aceeași constelație, cu animația „două stele se ating”. Când doi prieteni se întâlnesc fizic, restul grupului primește „Ana și Mihai sunt împreună”. QR-ul (F1) rămâne ca alternativă. | Originalitate, Prezentare | F1 + Finder/NI F4 |
+| **P8** | **Adunarea** | Aceeași componentă ca Propunerea, cu eticheta **„Sponsorizat”**: *„Constelația se strânge la petrecerea [brand] la 23:00, Scena Plajă.”* Trimisă din dashboard. Sponsorul primește numărul agregat de „Vin”. | Aplicabilitate, venit | P3 + dashboard |
+| **P9** | **Recap powered by** | Rama sponsorului pe recap-ul pe care fanii îl postează a doua zi. | Aplicabilitate, Prezentare, venit | Recap F9 |
+| **P10** | **Momentul** | La drop-ul headliner-ului (ora din program), toți din grup primesc „fă o poză acum”. Pozele rămân pe telefon și intră în recap. Poate fi și „Momentul powered by [brand]”. | Originalitate, Prezentare | Schedule + Recap F9 (trigger local, fără transfer de poze prin mesh) |
 
-**Dacă nu e timp de tot:** P2 → P4 → P1 → P5 → P6 → P7 → P8 → P9. P3 se arată doar în dashboard.
+**Dacă nu e timp de tot:** P3 → P5 → P2 → P1 → P6 → P7 → P8 → P9 → P10. P4 se arată doar în dashboard.
 
 **Nu intră acum** (rămân pentru roadmap): chat text, Lanterna, Zone bonus, Unda, Polaroid pe Lock Screen, Mod fantomă, Star Points, Explorează NIBIRU.
 
@@ -99,7 +101,7 @@ Art. 8.4 îi dă organizatorului (Global Records Group și afiliații) o opțiun
 |---|---|---|
 | **Integrare** (o singură dată) | Modulul integrat în aplicația NIBIRU, harta lor, brandul lor, testare pe teren | taxă de setup |
 | **Licență de sezon** | Modulul activ în cele 74 de zile + actualizări + suport în timpul festivalurilor | sumă fixă / sezon |
-| **Siguranță** (add-on) | Vocea NIBIRU + dashboard + Stele fixe instalate și operate de noi | sumă fixă / sezon |
+| **Siguranță** (add-on) | Vocea NIBIRU + SOS către staff + dashboard + Stele fixe instalate și operate de noi | sumă fixă / sezon |
 | **Stratul de sponsori** | Adunări, Recap powered by, Momentul powered by, Stele fixe cu brand | revenue share pe activare |
 | **Exclusivitate** (opțional) | Niciun alt festival de pe litoral nu primește modulul în 2027 | primă de exclusivitate |
 
@@ -132,7 +134,7 @@ KPI-urile pilotului (slide de rezervă):
   - ≥ 60% intră într-un grup
   - ≥ 25% distribuie recap-ul
   - ≥ 1 sponsor plătește o Adunare
-  - Vocea NIBIRU testată cu dispeceratul
+  - Vocea NIBIRU și SOS testate cu dispeceratul (timp de preluare SOS < 2 min)
 
 **Decizia:** GO dacă se atinge KPI-ul principal și minimum 2 din 4 secundare.
 
@@ -153,7 +155,7 @@ Replica de pitch: *„În producție folosim harta voastră. În demo am desenat
 | 0:00–0:25 | Robert | Hook: 2,6M vizite, 42.000/zi, antene triplate, „și tot îți pierzi prietenii” |
 | 0:25–0:40 | Robert | Ambele telefoane în **mod avion**. „Tot ce urmează merge fără semnal.” |
 | 0:40–2:40 | Cristi (demo), Robert (narează) | **Scânteia** → constelația → **Propunerea „shot de tequila”** cu Vin / Nu vin + meet point → **Am ajuns** la meet point → Găsește-l → **Alertă de grijă** (baterie) |
-| 2:40–3:10 | Cristi + Robert | Dashboard: **Vocea NIBIRU** trimite un anunț → apare pe telefoane. Stelele fixe pe hartă: „așa acoperim tot festivalul” |
+| 2:40–3:10 | Cristi + Robert | Telefonul 2 apasă **SOS** → apare în dashboard → staff-ul apasă „Preiau” → pe telefon apare „Ajutorul vine”. Apoi **Vocea NIBIRU** trimite un anunț către toți. Stelele fixe pe hartă: „așa acoperim tot festivalul” |
 | 3:10–3:30 | Robert | Aceeași Propunere, acum **Adunare sponsorizată**, + **Recap / Momentul powered by**: „același gest, plătit de un brand” |
 | 3:30–4:00 | Robert | Modelul de business într-o frază + **cererea** + linia de final |
 
@@ -163,10 +165,10 @@ Robert răspunde la întrebările de business, GDPR și piață. Cristi răspund
 
 | Ora | Robert | Cristi |
 |---|---|---|
-| până la 12:00 | e-mailul pentru hartă, pitch-ul de 60 s pentru evaluatori | P2 |
-| 12:00–15:00 | README, slide-uri (hook, business, cerere, rezerve) | P4, P1, harta OSM |
-| 15:00–18:00 | repetiții cu demo-ul real | P5, P6; demo „walkthrough-ready” pentru evaluatori |
-| 18:00–22:00 | video de rezervă, Q&A | P7–P9, stabilizare, `.ipa` pe telefonul 2 înainte de 22:00 |
+| până la 12:00 | e-mailul pentru hartă, pitch-ul de 60 s pentru evaluatori | P3 |
+| 12:00–15:00 | README, slide-uri (hook, business, cerere, rezerve) | P5, P2, P1, harta OSM |
+| 15:00–18:00 | repetiții cu demo-ul real | P6, P7; demo „walkthrough-ready” pentru evaluatori |
+| 18:00–22:00 | video de rezervă, Q&A | P8–P10, stabilizare, `.ipa` pe telefonul 2 înainte de 22:00 |
 | 13 dec 09:00–10:00 | ultima repetiție | freeze |
 | **13 dec 10:00–10:15** | **predare: repo + prezentare + video** | acces de citire pentru juriu |
 
@@ -175,4 +177,4 @@ Robert răspunde la întrebările de business, GDPR și piață. Cristi răspund
 - [ ] Opțiunea de €1.000 (Art. 8.4) e condiție de participare. Oferta noastră e construită ca să nu conteze (§5.1).
 - [ ] Limba pitch-ului: română, cu slide-uri în engleză? De confirmat la kickoff.
 - [ ] Prețurile din §5.2 rămân ipoteze până la discuția cu NIBIRU.
-- [ ] Cristi confirmă efortul pentru P1 (semnătură) și P6 (Scânteia).
+- [ ] Cristi confirmă efortul pentru P1 (semnătură), P2 (SOS cu răspuns) și P7 (Scânteia).
