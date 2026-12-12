@@ -144,10 +144,10 @@ final class SimulatedFriends {
         // ponytail: bearing relative to map north (no compass); real UWB gives device-relative direction.
         let az = atan2(f.at.x - me.x, -(f.at.y - me.y))
         // Demo reads are deliberately capped so the Finder has a useful first reading right away;
-        // Camera Assistance widens both the displayed range and direction cone.
-        let hasDirection = finder.cameraAssist || meters < 18
+        // Demo always supplies a bearing so the arrow can be tested away from the grounds.
+        // Camera Assistance only extends the simulated ranging distance.
         finder.simulate(distance: Float(min(meters, rangingLimit)),
-                        azimuth: hasDirection && meters > 0.3 ? Float(az) : nil)
+                        azimuth: meters > 0.3 ? Float(az) : nil)
     }
 
     private func distance(_ a: CGPoint, _ b: CGPoint?) -> Double {

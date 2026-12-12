@@ -124,6 +124,15 @@ extension NearbyFinder: @MainActor NISessionDelegate {
 
     func session(_ session: NISession, didInvalidateWith error: Error) {
         guard session === self.session else { return }
+        if cameraAssist, (error as? NIError)?.code == .invalidARConfiguration, let peer {
+            // Camera access or AR setup can fail on a device. Restart ranging without
+            // assistance so the distance-only experience remains available.
+            self.session = nil
+            cameraAssist = false
+            reset(for: peer)
+            sendMyToken()
+            return
+        }
         self.session = nil
         let denied = (error as? NIError)?.code == .userDidNotAllow
         state = denied ? .denied : .lost
