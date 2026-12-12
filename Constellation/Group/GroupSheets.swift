@@ -68,6 +68,7 @@ struct JoinSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pasted = ""
     @State private var error: String?
+    @State private var cameraExplained = false
 
     private var scannerReady: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
 
@@ -82,11 +83,31 @@ struct JoinSheet: View {
                     .accessibilityLabel("Închide scanarea")
             }.padding(.top, Nibiru.Space.xl)
             if scannerReady {
-                QRScanner { code in
-                    if let info = GroupInfo(joinURL: code) { onJoin(info) } else { error = "Codul ăsta nu e o constelație." }
+                if cameraExplained {
+                    QRScanner { code in
+                        if let info = GroupInfo(joinURL: code) { onJoin(info) } else { error = "Codul ăsta nu e o constelație." }
+                    }
+                    .clipShape(.rect(cornerRadius: Nibiru.Radius.base))
+                    .frame(maxHeight: 380)
+                } else {
+                    NibiruCard {
+                        VStack(spacing: Nibiru.Space.m) {
+                            Image(systemName: "camera.viewfinder")
+                                .font(.system(size: 34)).foregroundStyle(Nibiru.pink)
+                            Text("Scanează codul prietenului tău")
+                                .font(.system(size: 19, weight: .semibold)).foregroundStyle(Nibiru.text)
+                            Text("Constellation folosește camera doar ca să citească QR-ul de invitație. Apasă „Permite” în fereastra Apple care urmează.")
+                                .font(.system(size: 15)).foregroundStyle(Nibiru.textMuted)
+                                .multilineTextAlignment(.center)
+                            Button("Deschide camera", systemImage: "arrow.right") {
+                                withAnimation(.snappy) { cameraExplained = true }
+                            }
+                            .buttonStyle(.nibiruPink)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, Nibiru.Space.l)
+                    }
+                    .frame(maxHeight: 380)
                 }
-                .clipShape(.rect(cornerRadius: Nibiru.Radius.base))
-                .frame(maxHeight: 380)
             } else {
                 NibiruCard {
                     Text("Camera nu poate scana aici. Lipește codul primit de la prieteni.")
