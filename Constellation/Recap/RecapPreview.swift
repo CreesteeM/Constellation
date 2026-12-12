@@ -11,7 +11,7 @@ struct RecapPreview: View {
             let scale = min(geo.size.width / 360, geo.size.height / 640)
             RecapCard(snapshot: snapshot, progress: reduceMotion || revealed ? 1 : 0)
                 .frame(width: 360, height: 640)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 1.25).delay(0.18), value: revealed)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 1.35), value: revealed)
                 .overlay {
                     if !reduceMotion {
                         LinearGradient(colors: [.clear, .white.opacity(0.05), .white.opacity(0.22),
@@ -21,7 +21,7 @@ struct RecapPreview: View {
                             .rotationEffect(.degrees(24))
                             .offset(x: revealed ? 440 : -440)
                             .blendMode(.screen)
-                            .animation(.easeInOut(duration: 1.25).delay(0.7), value: revealed)
+                            .animation(.easeInOut(duration: 1.25).delay(0.65), value: revealed)
                             .allowsHitTesting(false)
                     }
                 }
@@ -30,6 +30,11 @@ struct RecapPreview: View {
                 .scaleEffect(scale)
                 .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
-        .onAppear { revealed = true }
+        .task(id: reduceMotion) {
+            guard !reduceMotion else { revealed = true; return }
+            // Let the menu close and the sheet settle before drawing the first connection.
+            do { try await Task.sleep(for: .milliseconds(430)) } catch { return }
+            revealed = true
+        }
     }
 }

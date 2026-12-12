@@ -22,9 +22,10 @@ struct RecapConstellation: View, Animatable {
             let xs = positions.map(\.x), ys = positions.map(\.y)
             let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
             let scale = max(0, min((size.width - 66) / max(40, box.width), (size.height - 66) / max(40, box.height)))
-            let centers = positions.map { p in
+            let projected = positions.map { p in
                 CGPoint(x: size.width / 2 + (p.x - box.midX) * scale, y: size.height / 2 + (p.y - box.midY) * scale)
             }
+            let centers = Self.spacedCenters(projected, in: size)
             let edges = MapScreen.minimumSpanningTree(positions)
             var reveals = [Double](repeating: 1, count: points.count)
             for (index, edge) in edges.enumerated() {
@@ -53,5 +54,31 @@ struct RecapConstellation: View, Animatable {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    /// Two friends can share the same coordinates after a reunion. Only offset the illustration.
+    static func spacedCenters(_ points: [CGPoint], in size: CGSize) -> [CGPoint] {
+        let bounds = CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20)
+        var result: [CGPoint] = []
+        func available(_ point: CGPoint) -> Bool {
+            result.allSatisfy { hypot(point.x - $0.x, point.y - $0.y) >= 24 }
+        }
+        func place(_ point: CGPoint) -> CGPoint {
+            if available(point) { return point }
+            for ring in 1...3 {
+                let radius = CGFloat(ring) * 34
+                for step in 0..<(8 * ring) {
+                    let angle = CGFloat(step) * .pi / CGFloat(4 * ring)
+                    let candidate = CGPoint(x: point.x + radius * cos(angle), y: point.y + radius * sin(angle))
+                    if bounds.contains(candidate), available(candidate) { return candidate }
+                }
+            }
+            return point
+        }
+        for point in points {
+            let center = place(point)
+            result.append(center)
+        }
+        return result
     }
 }
