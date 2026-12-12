@@ -12,6 +12,7 @@ struct PermissionGuideView: View {
     @State private var arrowPhase = false
 
     private let items: [(String, String, String, String)] = [
+        ("dot.radiowaves.left.and.right", "Rămâi aproape de gașcă", "Bluetooth-ul găsește telefoanele prietenilor din apropiere și ține constelația conectată fără internet.", "Continuă"),
         ("location.fill", "Găsește-ți prietenii", "Poziția ta ajută constelația să-ți arate prietenii pe hartă, chiar și fără semnal.", "Continuă"),
         ("bell.badge.fill", "Primește semnale utile", "Notificările te pot anunța când primești un mesaj sau cineva te caută.", "Gata")
     ]
@@ -60,7 +61,7 @@ struct PermissionGuideView: View {
                             .font(.system(size: 30, weight: .heavy))
                             .foregroundStyle(Nibiru.pink)
                             .offset(y: arrowPhase ? -7 : 2)
-                        Text(step == 0 ? "Alege «Allow While Using App»" : "Alege «Allow»")
+                        Text(step == 1 ? "Alege «Allow While Using App»" : "Alege «Allow»")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -69,11 +70,11 @@ struct PermissionGuideView: View {
                     .frame(maxWidth: .infinity)
                     // The system alert covers the middle of the screen; keep the pointer just below it,
                     // aimed at the lower permission action, where it stays visible behind the alert.
-                    .position(x: proxy.size.width * (step == 0 ? 0.5 : 0.74),
+                    .position(x: proxy.size.width * (step == 1 ? 0.5 : 0.74),
                               y: proxy.size.height * 0.74)
                 }
                 .allowsHitTesting(false)
-                .accessibilityLabel(step == 0 ? "Alege În timpul utilizării aplicației în fereastra sistemului" : "Alege Permite în fereastra sistemului")
+                .accessibilityLabel(step == 1 ? "Alege În timpul utilizării aplicației în fereastra sistemului" : "Alege Permite în fereastra sistemului")
                 .task {
                     guard !reduceMotion else { return }
                     withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) { arrowPhase = true }
@@ -90,19 +91,31 @@ struct PermissionGuideView: View {
         defer { busy = false }
         if step == 0 {
             pointingAtSystemChoice = true
+            store.requestBluetoothForOnboarding()
+            let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+            while !store.bluetoothPermissionResolved && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            pointingAtSystemChoice = false
+        } else if step == 1 {
+            pointingAtSystemChoice = true
             store.requestLocationForOnboarding()
             let locationManager = CLLocationManager()
             while locationManager.authorizationStatus == .notDetermined {
                 try? await Task.sleep(for: .milliseconds(250))
             }
             pointingAtSystemChoice = false
-        } else if step == 1 {
+        } else if step == 2 {
             pointingAtSystemChoice = true
             await store.requestNotificationsForOnboarding()
             pointingAtSystemChoice = false
         }
-        if step < items.count { step += 1; animateIcon() }
-        else { store.finishPermissionGuide() }
+        if step < items.count - 1 {
+            step += 1
+            animateIcon()
+        } else {
+            store.finishPermissionGuide()
+        }
     }
 
     private func animateIcon() {

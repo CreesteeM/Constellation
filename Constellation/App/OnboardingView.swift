@@ -41,15 +41,18 @@ struct OnboardingView: View {
                 }
 
                 GlassEffectContainer(spacing: Nibiru.Space.m) {
-                    VStack(spacing: Nibiru.Space.m) {
-                        Button("Creează constelația") { store.createGroup(myName: trimmed) }
-                            .buttonStyle(.nibiruPink)
-                            .disabled(trimmed.isEmpty)
-                            .opacity(trimmed.isEmpty ? 0.5 : 1)
-                        Button("Intră cu QR", systemImage: "qrcode.viewfinder") { joining = true }
-                            .buttonStyle(.nibiruGlass)
-                    }
+                    Button("Creează constelația") { store.createGroup(myName: trimmed) }
+                        .buttonStyle(.nibiruPink)
+                        .disabled(trimmed.isEmpty)
+                        .opacity(trimmed.isEmpty ? 0.5 : 1)
                 }
+                Button("Intră cu QR", systemImage: "qrcode.viewfinder") {
+                    nameFocused = false
+                    joining = true
+                }
+                .buttonStyle(.nibiruGlass)
+                .accessibilityIdentifier("onboarding.joinWithQR")
+                .sensoryFeedback(.selection, trigger: joining)
             }
             .padding(.horizontal, Nibiru.Space.xl)
             .padding(.bottom, Nibiru.Space.xl)

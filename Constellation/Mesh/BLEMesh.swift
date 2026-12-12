@@ -26,6 +26,8 @@ final class BLEMesh: NSObject {
     /// Smoothed RSSI for a neighbour, keyed by its ephemeral sender id.
     var onRSSI: ((Data, Double) -> Void)?
     var onPeersChanged: ((Int) -> Void)?
+    var onBluetoothState: ((CBManagerState) -> Void)?
+    private(set) var bluetoothState: CBManagerState = .unknown
 
     /// Our current ephemeral id, served on `hello`.
     var helloValue = Data(count: 8)
@@ -131,6 +133,8 @@ final class BLEMesh: NSObject {
 
 extension BLEMesh: @MainActor CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        bluetoothState = central.state
+        onBluetoothState?(central.state)
         guard central.state == .poweredOn else { peers.removeAll(); peersChanged(); return }
         // Restored links: redo the GATT handshake on those still up, forget the rest.
         for (id, p) in peers where p.inbox == nil || p.hello == nil {
