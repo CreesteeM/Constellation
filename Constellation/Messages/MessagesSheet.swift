@@ -1,12 +1,21 @@
 import SwiftUI
 
-/// Quick preset messages over the mesh (SPEC F6). No free text in v1.
+/// Quick presets and short messages over the mesh (SPEC F6).
 struct MessagesSheet: View {
     @Environment(ConstellationStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var recipient: UUID?
     @State private var showSOS = false
     @State private var draft = ""
+    private static let quickReplies: [Preset] = [
+        .atStage, .whereAreYou, .imOK, .meetAtPin, .needWater, .lowBattery, .goingHome, .comeHere
+    ]
+
+    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var arrival: Animation? {
+        reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.16)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,6 +28,9 @@ struct MessagesSheet: View {
                 } label: {
                     Label("Către: \(recipient.map { store.name(of: $0) } ?? "toți")", systemImage: "chevron.down")
                         .font(.system(size: 14, weight: .semibold)).foregroundStyle(Nibiru.text)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .contentTransition(.opacity)
+                        .animation(arrival, value: recipient)
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .glassEffect(.regular.interactive(), in: .capsule)
                 }
@@ -33,31 +45,52 @@ struct MessagesSheet: View {
                 Label("Cere ajutorul personalului", systemImage: "cross.case.fill")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Color(red: 0.78, green: 0.08, blue: 0.22), in: .capsule)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(LinearGradient(colors: [Color(hex: 0xAD1436), Color(hex: 0x891027)],
+                                               startPoint: .leading, endPoint: .trailing), in: .capsule)
+                    .overlay { Capsule().stroke(Nibiru.danger.opacity(0.55), lineWidth: 1) }
             }
             .padding(.horizontal, Nibiru.Space.l)
 
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: Nibiru.Space.m) {
-                        if store.messages.isEmpty {
-                            Text("Niciun mesaj încă. Ce trimiți ajunge prin telefoanele din jur, chiar fără semnal.")
-                                .font(.system(size: 15)).foregroundStyle(Nibiru.textMuted)
-                                .multilineTextAlignment(.center).padding(.top, 40)
+                        ForEach(store.messages) { message in
+                            bubble(message)
+                                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(
+                                    scale: 0.84, anchor: message.from == store.me?.id ? .bottomTrailing : .bottomLeading)))
+                                .id(message.id)
                         }
-                        ForEach(store.messages) { bubble($0).id($0.id) }
                     }
                     .padding(.horizontal, Nibiru.Space.l)
+                    .padding(.vertical, Nibiru.Space.l)
+                    .animation(arrival, value: store.messages.last?.id)
                 }
-                .onAppear { proxy.scrollTo(store.messages.last?.id, anchor: .bottom) }
-                .onChange(of: store.messages.count) { withAnimation { proxy.scrollTo(store.messages.last?.id, anchor: .bottom) } }
+                .defaultScrollAnchor(.bottom, for: .alignment)
+                .scrollDismissesKeyboard(.interactively)
+                .overlay {
+                    if store.messages.isEmpty {
+                        EmptyConversation()
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(arrival, value: store.messages.isEmpty)
+                .onAppear {
+                    if let id = store.messages.last?.id { proxy.scrollTo(id, anchor: .bottom) }
+                }
+                .onChange(of: store.messages.last?.id) { _, id in
+                    if let id { withAnimation(arrival) { proxy.scrollTo(id, anchor: .bottom) } }
+                }
+                .sensoryFeedback(.selection, trigger: store.messages.last?.id) { _, id in
+                    id != nil && store.messages.last?.from == store.me?.id
+                }
             }
 
             GlassEffectContainer(spacing: 6) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(Preset.allCases.filter { $0 != .custom }, id: \.self) { p in
+                        ForEach(Self.quickReplies, id: \.self) { p in
                             GlassChip(title: p.text) { store.send(p, to: recipient) }
                         }
                     }
@@ -82,10 +115,12 @@ struct MessagesSheet: View {
                 }
                 .labelStyle(.iconOnly)
                 .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(.black)
+                .foregroundStyle(canSend ? Nibiru.onPink : Nibiru.textMuted)
                 .frame(width: 46, height: 46)
-                .background(Nibiru.pink, in: .circle)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .background(canSend ? Nibiru.pink : Nibiru.separator, in: .circle)
+                .scaleEffect(canSend || reduceMotion ? 1 : 0.94)
+                .animation(arrival, value: canSend)
+                .disabled(!canSend)
                 .accessibilityLabel("Trimite mesajul")
             }
             .padding(.horizontal, Nibiru.Space.l)
@@ -103,21 +138,34 @@ struct MessagesSheet: View {
         let mine = m.from == store.me?.id
         let meta = mine ? "\(m.timestamp.ageText()) • \(store.sentStatus(m))"
             : "\(m.timestamp.ageText()) • \(m.hops == 0 ? "direct" : "prin \(m.hops) \(m.hops == 1 ? "telefon" : "telefoane")")"
-        VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+        let color = Nibiru.star(store.colorIndex(of: m.from))
+        HStack(alignment: .top, spacing: 10) {
             if !mine {
-                Text(store.name(of: m.from)).font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Nibiru.star(store.colorIndex(of: m.from)))
+                StarBadge(initial: store.name(of: m.from), colorIndex: store.colorIndex(of: m.from))
+                    .padding(.top, 5).accessibilityHidden(true)
             }
-            Text(m.displayText)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(mine ? .black : Nibiru.text)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(mine ? Nibiru.pink : Nibiru.card, in: .rect(cornerRadius: Nibiru.Radius.sm))
-                .overlay(alignment: .leading) {
-                    if !mine { Capsule().fill(Nibiru.star(store.colorIndex(of: m.from))).frame(width: 3).padding(.vertical, 8) }
+            VStack(alignment: mine ? .trailing : .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if !mine {
+                        Text(store.name(of: m.from)).font(.caption.bold()).foregroundStyle(color)
+                    }
+                    Text(m.displayText).font(.body.weight(.medium))
+                        .foregroundStyle(mine ? Nibiru.onPink : Nibiru.text)
                 }
-            Text(m.to != nil ? "\(meta) • privat" : meta).font(.system(size: 11)).foregroundStyle(Nibiru.textMuted)
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .background(mine ? Nibiru.pink : Nibiru.card, in: .rect(cornerRadius: 19))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 19).stroke(color.opacity(mine ? 0 : 0.35), lineWidth: 1)
+                }
+                Text(m.to != nil ? "\(meta) • privat" : meta)
+                    .font(.caption2.weight(.medium)).foregroundStyle(Nibiru.textMuted)
+                    .padding(.horizontal, 5)
+                    .contentTransition(.opacity)
+                    .animation(arrival, value: store.delivered[m.id])
+            }
         }
+        .accessibilityElement(children: .combine)
+        .padding(mine ? .leading : .trailing, 30)
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
     }
 }
