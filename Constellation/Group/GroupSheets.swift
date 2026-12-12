@@ -1,0 +1,125 @@
+import CoreImage.CIFilterBuiltins
+import SwiftUI
+import VisionKit
+
+/// QR code image for the join payload (error correction M, SPEC F1).
+struct QRCodeView: View {
+    let text: String
+
+    var body: some View {
+        if let image = Self.render(text) {
+            Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
+        }
+    }
+
+    static func render(_ text: String) -> CGImage? {
+        let f = CIFilter.qrCodeGenerator()
+        f.message = Data(text.utf8)
+        f.correctionLevel = "M"
+        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)) else { return nil }
+        return CIContext().createCGImage(out, from: out.extent)
+    }
+}
+
+/// Shows the constellation's QR so friends can join offline.
+struct InviteSheet: View {
+    @Environment(ConstellationStore.self) private var store
+
+    var body: some View {
+        VStack(spacing: Nibiru.Space.xl) {
+            NibiruCaption(text: "Invită stele")
+            Text(store.group?.name ?? "").nibiruDisplay(28).multilineTextAlignment(.center)
+            if let url = store.group?.joinURL {
+                QRCodeView(text: url)
+                    .padding(Nibiru.Space.xl)
+                    .background(.white, in: .rect(cornerRadius: Nibiru.Radius.base))
+                    .frame(maxWidth: 300)
+                Text("Arată-le prietenilor codul ăsta. Merge și fără semnal.")
+                    .font(.system(size: 15)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
+                Button("Copiază codul", systemImage: "doc.on.doc") { UIPasteboard.general.string = url }
+                    .buttonStyle(.nibiruGlass)
+            }
+        }
+        .padding(Nibiru.Space.xl)
+        .frame(maxHeight: .infinity)
+        .background(StarfieldBackground(starCount: 60))
+        .presentationDetents([.large])
+    }
+}
+
+/// Join: scan the QR in-app (DataScanner), or paste the code as a fallback.
+struct JoinSheet: View {
+    let onJoin: (GroupInfo) -> Void
+    @State private var pasted = ""
+    @State private var error: String?
+
+    private var scannerReady: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
+
+    var body: some View {
+        VStack(spacing: Nibiru.Space.l) {
+            NibiruCaption(text: "Intră în constelație").padding(.top, Nibiru.Space.xl)
+            if scannerReady {
+                QRScanner { code in
+                    if let info = GroupInfo(joinURL: code) { onJoin(info) } else { error = "Codul ăsta nu e o constelație." }
+                }
+                .clipShape(.rect(cornerRadius: Nibiru.Radius.base))
+                .frame(maxHeight: 380)
+            } else {
+                NibiruCard {
+                    Text("Camera nu poate scana aici. Lipește codul primit de la prieteni.")
+                        .foregroundStyle(Nibiru.textMuted)
+                }
+            }
+            HStack(spacing: Nibiru.Space.s) {
+                TextField("", text: $pasted, prompt: Text("Lipește codul").foregroundStyle(Nibiru.textMuted))
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .padding(.horizontal, 18).frame(height: 50)
+                    .background(Nibiru.card, in: .capsule)
+                Button("Intră") {
+                    if let info = GroupInfo(joinURL: pasted) { onJoin(info) } else { error = "Codul ăsta nu e o constelație." }
+                }
+                .font(.system(size: 16, weight: .bold)).foregroundStyle(.black)
+                .padding(.horizontal, 20).frame(height: 50)
+                .background(Nibiru.pink, in: .capsule)
+            }
+            if let error { Text(error).font(.footnote).foregroundStyle(Nibiru.danger) }
+            Spacer()
+        }
+        .padding(.horizontal, Nibiru.Space.xl)
+        .background(Nibiru.bg)
+        .presentationDetents([.large])
+    }
+}
+
+/// VisionKit QR scanner: accepts the first valid code.
+struct QRScanner: UIViewControllerRepresentable {
+    let onCode: (String) -> Void
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let vc = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
+                                           qualityLevel: .balanced, recognizesMultipleItems: false,
+                                           isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: true)
+        vc.delegate = context.coordinator
+        try? vc.startScanning()
+        return vc
+    }
+
+    func updateUIViewController(_ vc: DataScannerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
+
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let onCode: (String) -> Void
+        private var done = false
+        init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
+
+        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
+            for item in items {
+                guard !done, case let .barcode(b) = item, let s = b.payloadStringValue, GroupInfo(joinURL: s) != nil else { continue }
+                done = true
+                scanner.stopScanning()
+                onCode(s)
+            }
+        }
+    }
+}

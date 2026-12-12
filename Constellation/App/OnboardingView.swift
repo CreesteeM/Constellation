@@ -1,9 +1,13 @@
 import SwiftUI
 
-/// Onboarding shell (SPEC §7.4). Actions get wired to the store once it exists.
+/// Onboarding (SPEC §7.4): name → create a constellation or join with QR.
 struct OnboardingView: View {
+    @Environment(ConstellationStore.self) private var store
     @State private var name = ""
+    @State private var joining = false
     @FocusState private var nameFocused: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         ZStack {
@@ -36,17 +40,24 @@ struct OnboardingView: View {
 
                 GlassEffectContainer(spacing: Nibiru.Space.m) {
                     VStack(spacing: Nibiru.Space.m) {
-                        Button("Creează constelația") {}
+                        Button("Creează constelația") { store.createGroup(myName: trimmed) }
                             .buttonStyle(.nibiruPink)
-                        Button("Intră cu QR", systemImage: "qrcode.viewfinder") {}
+                        Button("Intră cu QR", systemImage: "qrcode.viewfinder") { joining = true }
                             .buttonStyle(.nibiruGlass)
                     }
                 }
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                .opacity(name.trimmingCharacters(in: .whitespaces).isEmpty ? 0.5 : 1)
+                .disabled(trimmed.isEmpty)
+                .opacity(trimmed.isEmpty ? 0.5 : 1)
             }
             .padding(.horizontal, Nibiru.Space.xl)
             .padding(.bottom, Nibiru.Space.xl)
+        }
+        .onAppear { if name.isEmpty { name = store.me?.name ?? "" } }
+        .sheet(isPresented: $joining) {
+            JoinSheet { info in
+                joining = false
+                store.join(info, myName: trimmed)
+            }
         }
     }
 
@@ -63,5 +74,5 @@ struct OnboardingView: View {
 }
 
 #Preview {
-    OnboardingView()
+    OnboardingView().environment(ConstellationStore())
 }

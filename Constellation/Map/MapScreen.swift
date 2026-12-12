@@ -1,0 +1,330 @@
+import SwiftUI
+
+/// Main screen (SPEC F2/§7.4): NIBIRU site schematic, constellation stars + stretching lines,
+/// glass controls on top. Demo mode (triple-tap on the group pill): tap the map to move yourself.
+struct MapScreen: View {
+    @Environment(ConstellationStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var zoom: CGFloat = 0.8
+    @State private var baseZoom: CGFloat = 0.8
+    @State private var offset: CGSize = .zero
+    @State private var baseOffset: CGSize = .zero
+    @State private var selected: UUID?
+    @State private var showMessages = false
+    @State private var messageTo: UUID?
+    @State private var showInvite = false
+    @State private var showRecap = false
+    @State private var placingPin = false
+    @State private var pinLabel = SiteMap.meetingLabels[0]
+    @State private var finding: UUID?
+    @State private var viewSize: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { geo in
+            let t = MapTransform(view: geo.size, zoom: zoom, offset: offset)
+            ZStack {
+                Nibiru.bg.ignoresSafeArea()
+                TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
+                    Canvas { ctx, _ in
+                        SiteMapDrawing.draw(in: &ctx, t: t)
+                        drawConstellation(in: &ctx, t: t, time: tl.date.timeIntervalSinceReferenceDate)
+                    }
+                }
+                .ignoresSafeArea()
+
+                if let p = store.meetingPoint {
+                    MeetingPin(label: p.label).position(t.screen(SiteMap.point(lat: p.lat, lon: p.lon)))
+                }
+                ForEach(store.sortedMembers) { m in
+                    if let f = m.fix {
+                        memberStar(m, fix: f).position(t.screen(SiteMap.point(f)))
+                    }
+                }
+                if let f = store.myFix, SiteMap.contains(f), let me = store.me {
+                    StarBadge(initial: me.name, colorIndex: me.colorIndex, isMe: true)
+                        .allowsHitTesting(false)
+                        .position(t.screen(SiteMap.point(f)))
+                }
+                if placingPin {
+                    Image(systemName: "plus").font(.system(size: 28, weight: .light)).foregroundStyle(Nibiru.pink)
+                        .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(.rect)
+            .onTapGesture(count: 1, coordinateSpace: .local) { loc in
+                guard store.demoMode, !placingPin else { return }
+                let c = SiteMap.coordinate(t.site(loc))
+                store.setDemoPosition(c.latitude, c.longitude)
+            }
+            .gesture(SimultaneousGesture(
+                DragGesture(minimumDistance: 4)
+                    .onChanged { offset = CGSize(width: baseOffset.width + $0.translation.width,
+                                                 height: baseOffset.height + $0.translation.height) }
+                    .onEnded { _ in baseOffset = offset },
+                MagnifyGesture()
+                    .onChanged { zoom = min(4, max(0.6, baseZoom * $0.magnification)) }
+                    .onEnded { _ in baseZoom = zoom }))
+            .onAppear { viewSize = geo.size; recenter() }
+            .onChange(of: geo.size) { viewSize = geo.size }
+        }
+        .overlay(alignment: .top) { topBar }
+        .overlay(alignment: .trailing) { if !placingPin { toolbar } }
+        .overlay(alignment: .bottom) { placingPin ? AnyView(pinBar) : AnyView(bottomBar) }
+        .sheet(item: $selected) { id in
+            if let m = store.members[id] {
+                MemberSheet(member: m,
+                            onFind: { selected = nil; finding = id },
+                            onMessage: { selected = nil; messageTo = id; showMessages = true })
+            }
+        }
+        .sheet(isPresented: $showMessages) { MessagesSheet(recipient: $messageTo) }
+        .sheet(isPresented: $showInvite) { InviteSheet() }
+        .sheet(isPresented: $showRecap) { RecapSheet() }
+        .fullScreenCover(item: $finding) { id in FinderView(memberId: id) }
+        .onAppear { store.syncLiveActivity(force: true) }
+    }
+
+    // MARK: - Stars and lines
+
+    private func memberStar(_ m: Member, fix: Fix) -> some View {
+        let stale = Date.now.timeIntervalSince(fix.timestamp) > ConstellationStore.staleAfter
+        let meters = store.distance(to: m).map { " • \(Self.meters($0))" } ?? ""
+        return VStack(spacing: 4) {
+            StarBadge(initial: m.name, colorIndex: m.colorIndex)
+            Text("\(m.name)\(meters) • \(fix.timestamp.ageText())")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Nibiru.text.opacity(0.85))
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(.black.opacity(0.55), in: .capsule)
+                .fixedSize()
+        }
+        .opacity(stale ? 0.45 : 1)
+        .offset(y: 12)
+        .onTapGesture { selected = m.id }
+    }
+
+    private func drawConstellation(in ctx: inout GraphicsContext, t: MapTransform, time: Double) {
+        var nodes: [(p: CGPoint, fix: Fix)] = []
+        if let f = store.myFix, SiteMap.contains(f) { nodes.append((t.screen(SiteMap.point(f)), f)) }
+        for m in store.sortedMembers { if let f = m.fix { nodes.append((t.screen(SiteMap.point(f)), f)) } }
+
+        for (a, b) in Self.minimumSpanningTree(nodes.map(\.p)) {
+            let na = nodes[a], nb = nodes[b]
+            let meters = SiteMap.distance(na.fix, nb.fix)
+            let stale = [na.fix, nb.fix].contains { Date.now.timeIntervalSince($0.timestamp) > ConstellationStore.staleAfter }
+            let stretched = meters > ConstellationStore.stretchedLineMeters
+            let k = min(1, meters / 300)
+            var path = Path(); path.move(to: na.p); path.addLine(to: nb.p)
+            var opacity = 0.95 - 0.6 * k
+            if stretched { opacity *= 0.75 + 0.25 * sin(time * 2) }
+            let style = StrokeStyle(lineWidth: 3 - 2 * k, lineCap: .round,
+                                    dash: stretched || stale ? [6, 7] : [],
+                                    dashPhase: stretched ? -time * 14 : 0)
+            ctx.opacity = opacity
+            ctx.stroke(path, with: .linearGradient(Gradient(colors: [Nibiru.pink, .white]),
+                                                   startPoint: na.p, endPoint: nb.p), style: style)
+            ctx.opacity = 1
+            let mid = CGPoint(x: (na.p.x + nb.p.x) / 2, y: (na.p.y + nb.p.y) / 2)
+            ctx.draw(Text(Self.meters(meters)).font(Nibiru.number(11, weight: .medium)).foregroundStyle(Nibiru.textMuted), at: mid)
+        }
+    }
+
+    /// Prim's MST, O(n²) — fine below 10 stars.
+    static func minimumSpanningTree(_ pts: [CGPoint]) -> [(Int, Int)] {
+        guard pts.count > 1 else { return [] }
+        var inTree = [true] + Array(repeating: false, count: pts.count - 1)
+        var edges: [(Int, Int)] = []
+        func d(_ a: Int, _ b: Int) -> CGFloat { hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y) }
+        for _ in 1 ..< pts.count {
+            var best: (Int, Int, CGFloat)?
+            for i in pts.indices where inTree[i] {
+                for j in pts.indices where !inTree[j] {
+                    if best == nil || d(i, j) < best!.2 { best = (i, j, d(i, j)) }
+                }
+            }
+            guard let b = best else { break }
+            inTree[b.1] = true
+            edges.append((b.0, b.1))
+        }
+        return edges
+    }
+
+    static func meters(_ m: Double) -> String {
+        m < 1000 ? "\(Int(m.rounded())) m" : String(format: "%.1f km", m / 1000)
+    }
+
+    private func recenter() {
+        guard let f = store.myFix, SiteMap.contains(f), viewSize != .zero else {
+            offset = .zero; baseOffset = .zero; return
+        }
+        let t = MapTransform(view: viewSize, zoom: zoom, offset: .zero)
+        let p = t.screen(SiteMap.point(f))
+        offset = CGSize(width: viewSize.width / 2 - p.x, height: viewSize.height / 2 - p.y)
+        baseOffset = offset
+    }
+
+    // MARK: - Chrome
+
+    private var topBar: some View {
+        VStack(spacing: Nibiru.Space.s) {
+            HStack(spacing: Nibiru.Space.s) {
+                Image(systemName: "sparkles").foregroundStyle(Nibiru.pink)
+                Text(store.group?.name ?? "").font(.system(size: 15, weight: .bold)).lineLimit(1)
+                Text("• \(store.inRangeCount) \(store.inRangeCount == 1 ? "stea" : "stele") în rază")
+                    .font(.system(size: 13)).foregroundStyle(Nibiru.textMuted)
+                if store.demoMode {
+                    Text("DEMO").font(.system(size: 10, weight: .heavy)).foregroundStyle(.black)
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(Nibiru.pink, in: .capsule)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .glassEffect(.regular, in: .capsule)
+            .onTapGesture(count: 3) { store.toggleDemo() }
+
+            if let from = store.incomingFinder {
+                Button { finding = from; store.incomingFinder = nil } label: {
+                    Label("\(store.name(of: from)) te caută — deschide", systemImage: "location.north.fill")
+                        .font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(Nibiru.pink, in: .capsule)
+                }
+            } else if store.myFix.map(SiteMap.contains) != true {
+                Text(store.myFix == nil ? "Caut poziția ta…" : "Ești în afara hărții NIBIRU")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Nibiru.textMuted)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.black.opacity(0.6), in: .capsule)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private var toolbar: some View {
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: 8) {
+                toolButton("location.fill") { withAnimation(.snappy) { recenter() } }
+                toolButton("mappin.and.ellipse") { placingPin = true }
+                toolButton("message.fill", badge: store.unread) { messageTo = nil; showMessages = true }
+                toolButton("qrcode") { showInvite = true }
+                Menu {
+                    Button("Recap-ul serii", systemImage: "sparkles") { showRecap = true }
+                    Button(store.demoMode ? "Oprește modul demo" : "Mod demo", systemImage: "wand.and.stars") { store.toggleDemo() }
+                    Button("Ieși din constelație", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { store.leaveGroup() }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
+                }
+                .foregroundStyle(Nibiru.text)
+                .glassEffect(.regular.interactive(), in: .circle)
+            }
+        }
+        .padding(.trailing, Nibiru.Space.l)
+    }
+
+    private func toolButton(_ symbol: String, badge: Int = 0, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Nibiru.text).frame(width: 48, height: 48)
+        }
+        .glassEffect(.regular.interactive(), in: .circle)
+        .overlay(alignment: .topTrailing) {
+            if badge > 0 {
+                Text("\(badge)").font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                    .padding(4).background(Nibiru.pink, in: .circle)
+            }
+        }
+    }
+
+    private var bottomBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let set = store.nextSet {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        NibiruCaption(text: "Următorul set")
+                        Text(set.artist).font(.system(size: 17, weight: .bold))
+                        Text("\(set.stage) • \(set.festival)").font(.system(size: 13)).foregroundStyle(Nibiru.textMuted)
+                    }
+                    Spacer()
+                    Text(timerInterval: Date.now ... max(Date.now, set.start), countsDown: true)
+                        .font(Nibiru.number(26))
+                        .contentTransition(.numericText(countsDown: true))
+                        .frame(minWidth: 96, alignment: .trailing)
+                }
+            }
+            if let p = store.meetingPoint {
+                let d = store.myFix.map { SiteMap.distance(($0.lat, $0.lon), (p.lat, p.lon)) }
+                Label("Întâlnire: \(p.label)\(d.map { " • \(Self.meters($0))" } ?? "")", systemImage: "mappin.circle.fill")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Nibiru.pinkText)
+            }
+        }
+        .padding(.horizontal, 20).padding(.vertical, 14)
+        .glassEffect(.regular, in: .rect(cornerRadius: Nibiru.Radius.lg))
+        .padding(.horizontal, Nibiru.Space.l)
+        .padding(.bottom, 4)
+    }
+
+    private var pinBar: some View {
+        VStack(spacing: Nibiru.Space.m) {
+            NibiruCaption(text: "Pune punct de întâlnire")
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach(SiteMap.meetingLabels, id: \.self) { l in
+                        GlassChip(title: l, selected: l == pinLabel) { pinLabel = l }
+                    }
+                }
+            }
+            HStack(spacing: Nibiru.Space.m) {
+                Button("Renunță") { placingPin = false }.buttonStyle(.nibiruGlass)
+                Button("Pune aici") {
+                    let c = SiteMap.coordinate(MapTransform(view: viewSize, zoom: zoom, offset: offset)
+                        .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)))
+                    store.setMeetingPoint(lat: c.latitude, lon: c.longitude, label: pinLabel)
+                    placingPin = false
+                }
+                .buttonStyle(.nibiruPink)
+            }
+        }
+        .padding(Nibiru.Space.l)
+        .background(Nibiru.card.opacity(0.92), in: .rect(cornerRadius: Nibiru.Radius.lg))
+        .padding(.horizontal, Nibiru.Space.l)
+    }
+}
+
+/// site point ↔ screen point: screen = viewCenter + offset + (site − siteCenter) · k
+struct MapTransform {
+    let view: CGSize
+    let zoom: CGFloat
+    let offset: CGSize
+
+    var k: CGFloat { max(view.width / SiteMap.size.width, view.height / SiteMap.size.height) * zoom }
+
+    func screen(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: view.width / 2 + offset.width + (p.x - SiteMap.size.width / 2) * k,
+                y: view.height / 2 + offset.height + (p.y - SiteMap.size.height / 2) * k)
+    }
+
+    func site(_ s: CGPoint) -> CGPoint {
+        CGPoint(x: (s.x - view.width / 2 - offset.width) / k + SiteMap.size.width / 2,
+                y: (s.y - view.height / 2 - offset.height) / k + SiteMap.size.height / 2)
+    }
+}
+
+/// Meeting point: a small pink planet with its label.
+struct MeetingPin: View {
+    let label: String
+    var body: some View {
+        VStack(spacing: 3) {
+            Circle()
+                .fill(RadialGradient(colors: [Color(hex: 0xFFD6EC), Nibiru.pink, Nibiru.pinkPressed],
+                                     center: UnitPoint(x: 0.35, y: 0.3), startRadius: 1, endRadius: 14))
+                .frame(width: 20, height: 20)
+                .overlay(Ellipse().stroke(Nibiru.pinkBorder, lineWidth: 1.5).frame(width: 34, height: 10).rotationEffect(.degrees(-18)))
+                .shadow(color: Nibiru.pink, radius: 8)
+            Text(label).font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Nibiru.pink, in: .capsule).fixedSize()
+        }
+        .offset(y: 10)
+        .allowsHitTesting(false)
+    }
+}

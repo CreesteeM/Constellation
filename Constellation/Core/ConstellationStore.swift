@@ -1,0 +1,385 @@
+import Foundation
+import UserNotifications
+
+/// The single source of truth every screen reads (SPEC §6.2). All writes go through here;
+/// the store owns the mesh, location, UWB finder and Live Activity.
+@Observable
+@MainActor
+final class ConstellationStore {
+    private(set) var me: Me?
+    private(set) var group: GroupInfo?
+    private(set) var members: [UUID: Member] = [:]
+    private(set) var messages: [ChatMessage] = []
+    private(set) var delivered: [UUID: Set<UUID>] = [:]     // messageId → members who acked
+    private(set) var meetingPoint: MeetingPoint?
+    private(set) var myFix: Fix?
+    private(set) var neighborCount = 0
+    private(set) var demoMode = false
+    private(set) var demoAnchor: Date?
+    private(set) var recap = RecapStats()
+    private(set) var unread = 0
+    /// Someone started a UWB search for us.
+    var incomingFinder: UUID?
+
+    let finder = NearbyFinder()
+
+    @ObservationIgnored private let mesh = BLEMesh()
+    @ObservationIgnored private let location = LocationService()
+    @ObservationIgnored private let liveActivity = LiveActivityController()
+    @ObservationIgnored private var gossip = Gossip()
+    @ObservationIgnored private var crypto: GroupCrypto?
+    @ObservationIgnored private var ephemeral: (hour: UInt32, id: Data) = (0, Data())
+    @ObservationIgnored private var ephToMember: [Data: UUID] = [:]
+    @ObservationIgnored private var latestLocPacket: [UUID: (id: Data, ts: UInt32)] = [:]
+    @ObservationIgnored private var lastPublish: (at: Date, fix: Fix)?
+    @ObservationIgnored private var gpsFix: Fix?
+    @ObservationIgnored private var ticker: Timer?
+    @ObservationIgnored private var tick = 0
+
+    static let staleAfter: TimeInterval = 10 * 60
+    static let stretchedLineMeters = 150.0
+
+    init() {
+        load()
+        if group != nil { startServices() }
+    }
+
+    // MARK: - Derived
+
+    var sortedMembers: [Member] { members.values.sorted { $0.name < $1.name } }
+
+    var inRangeCount: Int { members.values.filter { $0.proximity != .outOfRange }.count }
+
+    func distance(to m: Member) -> Double? {
+        guard let a = myFix, let b = m.fix else { return nil }
+        return SiteMap.distance(a, b)
+    }
+
+    var nearestMember: Member? {
+        members.values.min { a, b in
+            let da = distance(to: a) ?? .infinity, db = distance(to: b) ?? .infinity
+            return da == db ? a.proximity < b.proximity : da < db
+        }
+    }
+
+    var nextSet: ScheduleItem? { Schedule.next(demoAnchor: demoAnchor) }
+
+    func name(of id: UUID) -> String {
+        id == me?.id ? "Tu" : members[id]?.name ?? "Cineva"
+    }
+
+    func colorIndex(of id: UUID) -> Int {
+        id == me?.id ? me?.colorIndex ?? 0 : members[id]?.colorIndex ?? 0
+    }
+
+    // MARK: - Onboarding
+
+    func createGroup(myName: String) {
+        let me = Me(id: UUID(), name: myName, colorIndex: 0)
+        self.me = me
+        group = GroupInfo(key: .random(32), name: "Constelația lui \(myName)")
+        startServices()
+        save()
+    }
+
+    func join(_ info: GroupInfo, myName: String) {
+        let id = UUID()
+        me = Me(id: id, name: myName, colorIndex: Int(id.uuid.0 % 7) + 1)
+        group = info
+        startServices()
+        save()
+    }
+
+    func leaveGroup() {
+        liveActivity.end()
+        finder.stop()
+        group = nil; members = [:]; messages = []; meetingPoint = nil; recap = RecapStats()
+        crypto = nil; gossip = Gossip(); latestLocPacket = [:]; ephToMember = [:]
+        save()
+    }
+
+    // MARK: - Actions
+
+    func send(_ preset: Preset, to: UUID? = nil) {
+        guard let me else { return }
+        let msg = ChatMessage(id: UUID(), from: me.id, to: to, preset: preset, timestamp: Self.wholeSecond(.now))
+        messages.append(msg)
+        originate(.msg(msg))
+        save()
+    }
+
+    func setMeetingPoint(lat: Double, lon: Double, label: String) {
+        guard let me else { return }
+        let p = MeetingPoint(lat: lat, lon: lon, label: label, setBy: me.id, timestamp: Self.wholeSecond(.now))
+        meetingPoint = p
+        originate(.meet(p))
+        save()
+        syncLiveActivity(force: true)
+    }
+
+    func toggleDemo() {
+        demoMode.toggle()
+        demoAnchor = demoMode ? .now : nil
+        if demoMode, myFix.map(SiteMap.contains) != true { setDemoPosition(SiteMap.demoStart.latitude, SiteMap.demoStart.longitude) }
+        if !demoMode, let gpsFix { myFix = gpsFix }
+        save()
+        syncLiveActivity(force: true)
+    }
+
+    /// Demo mode: tap on the map moves "me". Coordinates are fictive, transport stays real BLE.
+    func setDemoPosition(_ lat: Double, _ lon: Double) {
+        guard demoMode else { return }
+        myFix = Fix(lat: lat, lon: lon, accuracy: 5, timestamp: .now, battery: LocationService.battery)
+        publishLocation(force: true)
+    }
+
+    func startFinding(_ member: UUID) {
+        incomingFinder = nil
+        finder.start(with: member)
+    }
+
+    func markMessagesRead() { unread = 0 }
+
+    func sentStatus(_ m: ChatMessage) -> String {
+        let acks = delivered[m.id]?.count ?? 0
+        if acks > 0 { return m.to == nil ? "Livrat ✓ \(acks)" : "Livrat ✓" }
+        return neighborCount > 0 ? "În rețea" : "În așteptare"
+    }
+
+    // MARK: - Services
+
+    private func startServices() {
+        guard let group else { return }
+        crypto = GroupCrypto(keyData: group.key)
+        rotateEphemeral()
+
+        mesh.onPacket = { [weak self] data in self?.receive(data) }
+        mesh.onLinkUp = { [weak self] link in self?.syncLink(link) }
+        mesh.onRSSI = { [weak self] eph, rssi in self?.updateRSSI(eph: eph, rssi: rssi) }
+        mesh.onPeersChanged = { [weak self] n in self?.neighborCount = n }
+        mesh.start()
+
+        location.onFix = { [weak self] fix in self?.gotGPS(fix) }
+        location.start()
+
+        finder.sendToken = { [weak self] to, token in
+            guard let me = self?.me else { return }
+            self?.originate(.niTok(from: me.id, to: to, token: token))
+        }
+
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+
+        ticker?.invalidate()
+        ticker = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.onTick() }
+        }
+        syncLiveActivity(force: true)
+    }
+
+    private func onTick() {
+        tick += 1
+        rotateEphemeral()
+        publishLocation(force: false)
+        // BLE proximity decays when a neighbour stops answering.
+        for (id, m) in members where m.proximity != .outOfRange {
+            if Date.now.timeIntervalSince(m.lastBLESeenAt ?? .distantPast) > 12 {
+                members[id]?.proximity = .outOfRange
+                members[id]?.rssi = nil
+            }
+        }
+        if tick % 12 == 0 { gossip.prune() }
+        syncLiveActivity(force: false)
+    }
+
+    private func gotGPS(_ fix: Fix) {
+        gpsFix = fix
+        guard !demoMode else { return }
+        myFix = fix
+        publishLocation(force: lastPublish == nil)
+    }
+
+    private func rotateEphemeral() {
+        let h = GroupCrypto.hour(.now)
+        guard h != ephemeral.hour else { return }
+        ephemeral = (h, .random(8))
+        mesh.helloValue = ephemeral.id
+    }
+
+    /// Own position every 20 s, or on > 10 m movement (SPEC §6.5, foreground cadence).
+    private func publishLocation(force: Bool) {
+        guard let me, var fix = myFix else { return }
+        if demoMode { fix.timestamp = .now; myFix = fix }
+        if !force, let last = lastPublish,
+           Date.now.timeIntervalSince(last.at) < 20, SiteMap.distance(last.fix, fix) < 10 { return }
+        lastPublish = (.now, fix)
+        if let old = latestLocPacket[me.id] { gossip.drop(old.id) }
+        if let p = originate(.loc(memberId: me.id, name: me.name, color: UInt8(me.colorIndex), fix: fix)) {
+            latestLocPacket[me.id] = (p.id, p.timestamp)
+        }
+        updateRecapLines()
+    }
+
+    @discardableResult
+    private func originate(_ payload: Payload) -> Packet? {
+        guard let crypto, let p = try? crypto.packet(payload, sender: ephemeral.id) else { return nil }
+        gossip.originate(p)
+        mesh.broadcast(p.encoded)
+        return p
+    }
+
+    /// A new neighbour: hand it everything still alive (store-and-forward).
+    private func syncLink(_ link: UUID) {
+        for p in gossip.outbox().reversed() { mesh.send(p.encoded, to: link) }
+    }
+
+    private func receive(_ data: Data) {
+        guard let p = Packet(data) else { return }
+        guard case let .new(relay) = gossip.receive(p) else { return }
+        if let relay { mesh.broadcast(relay.encoded) }         // blind relay, ours or strangers'
+        guard let payload = crypto?.open(p) else { return }
+        handle(payload, packet: p)
+    }
+
+    private func handle(_ payload: Payload, packet p: Packet) {
+        guard let me else { return }
+        switch payload {
+        case let .loc(id, name, color, fix):
+            guard id != me.id else { return }
+            if p.hops == 0 { ephToMember[p.sender] = id }
+            if let prev = latestLocPacket[id], prev.ts >= p.timestamp {
+                gossip.drop(p.id)                         // older than what we hold
+            } else {
+                if let prev = latestLocPacket[id] { gossip.drop(prev.id) }
+                latestLocPacket[id] = (p.id, p.timestamp)
+            }
+            var m = members[id] ?? Member(id: id, name: name, colorIndex: Int(color))
+            guard members[id] != nil || members.count < GroupInfo.maxStars - 1 else { return }
+            m.name = name; m.colorIndex = Int(color)
+            if (m.fix?.timestamp ?? .distantPast) <= fix.timestamp {
+                m.fix = fix
+                m.source = p.hops == 0 ? .direct : .relayed
+                m.hops = p.hops
+            }
+            members[id] = m
+            updateRecapLines()
+            save()
+
+        case let .msg(msg):
+            guard msg.from != me.id, msg.to == nil || msg.to == me.id,
+                  !messages.contains(where: { $0.id == msg.id }) else { return }
+            var m = msg
+            m.hops = p.hops
+            messages.append(m)
+            messages.sort { $0.timestamp < $1.timestamp }
+            unread += 1
+            recap.offlineMessages += 1
+            originate(.ack(messageId: msg.id, by: me.id))
+            notify(title: name(of: msg.from), body: "„\(msg.preset.text)”")
+            save()
+
+        case let .ack(mid, by):
+            guard messages.contains(where: { $0.id == mid && $0.from == me.id }) else { return }
+            delivered[mid, default: []].insert(by)
+
+        case let .meet(point):
+            guard point.timestamp > (meetingPoint?.timestamp ?? .distantPast) else { return }
+            meetingPoint = point
+            if point.setBy != me.id { notify(title: name(of: point.setBy), body: "Punct de întâlnire: \(point.label)") }
+            save()
+            syncLiveActivity(force: true)
+
+        case let .niTok(from, to, token):
+            guard to == me.id else { return }
+            if finder.peer != from { incomingFinder = from }
+            finder.receive(token: token, from: from)
+            if incomingFinder == from { notify(title: name(of: from), body: "\(name(of: from)) te caută — deschide ca să vă găsiți") }
+        }
+    }
+
+    private func updateRSSI(eph: Data, rssi: Double) {
+        guard let id = ephToMember[eph], var m = members[id] else { return }
+        let before = m.proximity
+        m.rssi = rssi
+        m.lastBLESeenAt = .now
+        m.proximity = Proximity.from(rssi: rssi)
+        if m.proximity == .veryClose, before >= .far { recap.reunions += 1 }
+        members[id] = m
+    }
+
+    private func updateRecapLines() {
+        let longest = members.values.compactMap { distance(to: $0) }.max() ?? 0
+        recap.longestLineMeters = max(recap.longestLineMeters, longest)
+    }
+
+    // MARK: - Live Activity
+
+    func syncLiveActivity(force: Bool) {
+        guard let group, let set = nextSet else { return }
+        let n = nearestMember
+        let state = ConstellationActivityAttributes.ContentState(
+            nextSetArtist: set.artist, nextSetStage: "\(set.stage) • \(set.festival)",
+            nextSetStart: set.start, nextSetEnd: set.end,
+            nearestFriendName: n?.name, nearestFriendColorIndex: n?.colorIndex,
+            nearestFriendDistanceMeters: n.flatMap { distance(to: $0) },
+            nearestFriendProximity: n?.proximity.rawValue,
+            nearestFriendFixAt: n?.fix?.timestamp,
+            meetingPointLabel: meetingPoint?.label,
+            meetingPointDistanceMeters: meetingPoint.flatMap { p in myFix.map { SiteMap.distance(($0.lat, $0.lon), (p.lat, p.lon)) } })
+        liveActivity.sync(group: group.name, state: state,
+                          staleDate: n?.fix?.timestamp.addingTimeInterval(Self.staleAfter), force: force)
+    }
+
+    // MARK: - Notifications
+
+    private func notify(title: String, body: String) {
+        let c = UNMutableNotificationContent()
+        c.title = title; c.body = body; c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+    }
+
+    // MARK: - Persistence (one JSON file, SPEC §6.2)
+
+    private struct Saved: Codable {
+        var me: Me?
+        var group: GroupInfo?
+        var members: [Member]
+        var messages: [ChatMessage]
+        var meetingPoint: MeetingPoint?
+        var recap: RecapStats
+        var savedAt: Date
+    }
+
+    private static let fileURL = URL.documentsDirectory.appending(path: "constellation.json")
+
+    private func save() {
+        let s = Saved(me: me, group: group, members: Array(members.values), messages: messages,
+                      meetingPoint: meetingPoint, recap: recap, savedAt: .now)
+        try? JSONEncoder().encode(s).write(to: Self.fileURL, options: .atomic)
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: Self.fileURL),
+              let s = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+        me = s.me
+        // Night data auto-expires after 24 h (SPEC §6.10).
+        guard Date.now.timeIntervalSince(s.savedAt) < 86400 else { return }
+        group = s.group
+        members = Dictionary(uniqueKeysWithValues: s.members.map { var m = $0; m.proximity = .outOfRange; m.rssi = nil; return (m.id, m) })
+        messages = s.messages
+        meetingPoint = s.meetingPoint
+        recap = s.recap
+    }
+
+    private static func wholeSecond(_ d: Date) -> Date { Date(timeIntervalSince1970: d.timeIntervalSince1970.rounded(.down)) }
+}
+
+/// Shows local notifications as banners even while the app is open.
+final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationPresenter()
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+}
