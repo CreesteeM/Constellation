@@ -47,9 +47,9 @@ final class SimulatedFriends {
         friends = [
             Self.mihaiId: Friend(id: Self.mihaiId, name: "Mihai", color: 1, at: poi("Nibiru Arena"),
                                  route: [poi("Nibiru Arena"), poi("Muzeul Planetelor"), poi("Roata panoramică"),
-                                         poi("Berăria Nibiru"), poi("Parc de distracții"), poi("Center Stage"),
-                                         poi("Space Theatre"), poi("The Fool"), poi("Hype Play")]),
-            Self.ioanaId: Friend(id: Self.ioanaId, name: "Ioana", color: 2, at: poi("Berăria Nibiru"),
+                                         poi("Berăria Nibiru by Ursus"), poi("Parc de distracții"), poi("Nibiru Central Stage"),
+                                         poi("Nibiru Space Theatre"), poi("The Fool Stand-up Comedy"), poi("Hype Play")]),
+            Self.ioanaId: Friend(id: Self.ioanaId, name: "Ioana", color: 2, at: poi("Berăria Nibiru by Ursus"),
                                  route: [], hops: 2, frozenFixAge: 12 * 60),
         ]
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in

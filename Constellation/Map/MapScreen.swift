@@ -19,15 +19,16 @@ struct MapScreen: View {
     @State private var pinLabel = SiteMap.meetingLabels[0]
     @State private var finding: UUID?
     @State private var viewSize: CGSize = .zero
+    @State private var chrome: [String: CGRect] = [:]   // glass overlays POI labels must not slide under
 
     var body: some View {
         ZStack {
             GeometryReader { geo in mapLayer(geo.size) }
                 .ignoresSafeArea()
         }
-        .overlay(alignment: .top) { topBar }
-        .overlay(alignment: .trailing) { if !placingPin { toolbar } }
-        .overlay(alignment: .bottom) { placingPin ? AnyView(pinBar) : AnyView(bottomBar) }
+        .overlay(alignment: .top) { topBar.tracksFrame("top", in: $chrome) }
+        .overlay(alignment: .trailing) { if !placingPin { toolbar.tracksFrame("tools", in: $chrome) } }
+        .overlay(alignment: .bottom) { (placingPin ? AnyView(pinBar) : AnyView(bottomBar)).tracksFrame("bottom", in: $chrome) }
         .sheet(item: $selected) { id in
             if let m = store.members[id] {
                 MemberSheet(member: m,
@@ -49,17 +50,15 @@ struct MapScreen: View {
         return ZStack {
             Nibiru.bg
             if let img = SiteMap.image {
-                // Official map, dimmed on black so stars and lines stay the content (SPEC §7.4).
-                Image(uiImage: img).resizable()
+                // Official NIBIRU 2026 map, shown as-is; legend locations are drawn on top as markers.
+                Image(uiImage: img).resizable().interpolation(.high)
                     .frame(width: SiteMap.size.width * t.k, height: SiteMap.size.height * t.k)
                     .position(t.screen(CGPoint(x: SiteMap.size.width / 2, y: SiteMap.size.height / 2)))
-                    .saturation(0.85)
-                    .colorMultiply(Color(hex: 0x6A5C7C))   // night tint: pastel map → dusk, stars pop
                     .allowsHitTesting(false)
             }
+            siteArtwork(t, avoid: Array(chrome.values))
             TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
                 Canvas { ctx, _ in
-                    drawPlaceLabels(in: &ctx, t: t)
                     drawConstellation(in: &ctx, t: t, time: tl.date.timeIntervalSinceReferenceDate)
                 }
             }
@@ -94,10 +93,37 @@ struct MapScreen: View {
                                              height: baseOffset.height + $0.translation.height) }
                 .onEnded { _ in baseOffset = offset },
             MagnifyGesture()
-                .onChanged { zoom = min(5, max(0.5, baseZoom * $0.magnification)) }
+                .onChanged { zoom = min(5, max(0.2, baseZoom * $0.magnification)) }
                 .onEnded { _ in baseZoom = zoom }))
         .onAppear { viewSize = size; recenter() }
         .onChange(of: size) { viewSize = size }
+    }
+
+    /// Legend locations as markers with labels, over the official map.
+    private func siteArtwork(_ t: MapTransform, avoid: [CGRect]) -> some View {
+        Canvas { ctx, canvasSize in
+            // Stages label first; a label that would overlap another or the glass chrome is skipped.
+            var taken = avoid.map { $0.insetBy(dx: -6, dy: -6) }
+            let pois = SiteMap.pois.sorted(by: { $0.kind == .stage && $1.kind != .stage })
+            let radii = pois.map { POIMarkers.draw($0, at: t.screen($0.at), k: t.k, in: &ctx) }
+            for (poi, r) in zip(pois, radii) {
+                let c = t.screen(poi.at)
+                taken.append(CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            }
+            for (poi, radius) in zip(pois, radii) {
+                let c = t.screen(poi.at)
+                let label = ctx.resolve(Text(poi.name).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(hex: 0x1A1020)))
+                let size = label.measure(in: canvasSize)
+                let at = CGPoint(x: c.x, y: c.y + radius + 5 + size.height / 2)
+                let box = CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height)
+                    .insetBy(dx: -5, dy: -2)   // white pill keeps labels legible on the light map
+                if taken.contains(where: { $0.intersects(box) }) { continue }
+                taken.append(box)
+                ctx.fill(Path(roundedRect: box, cornerRadius: box.height / 2), with: .color(.white.opacity(0.88)))
+                ctx.draw(label, at: at)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     // MARK: - Stars and lines
@@ -170,25 +196,24 @@ struct MapScreen: View {
         m < 1000 ? "\(Int(m.rounded())) m" : String(format: "%.1f km", m / 1000)
     }
 
-    /// Stage names on top of the official map's letter markers.
-    private func drawPlaceLabels(in ctx: inout GraphicsContext, t: MapTransform) {
-        for poi in SiteMap.pois where poi.kind == .stage {
-            let c = t.screen(poi.at)
-            let label = ctx.resolve(Text(poi.name.uppercased()).font(.system(size: 10, weight: .heavy)).tracking(0.4).foregroundStyle(.black))
-            let sz = label.measure(in: CGSize(width: 300, height: 30))
-            let r = CGRect(x: c.x - sz.width / 2 - 7, y: c.y + 14, width: sz.width + 14, height: sz.height + 6)
-            ctx.fill(Path(roundedRect: r, cornerRadius: r.height / 2), with: .color(Nibiru.pink))
-            ctx.draw(label, at: CGPoint(x: r.midX, y: r.midY))
-        }
-    }
-
+    /// Centers on me; with no fix on site, fits the whole festival left of the toolbar.
     private func recenter() {
         guard viewSize != .zero else { return }
-        let target = store.myFix.flatMap { SiteMap.contains($0) ? SiteMap.point($0) : nil }
-            ?? CGPoint(x: SiteMap.siteRect.midX, y: SiteMap.siteRect.midY)
-        let t = MapTransform(view: viewSize, zoom: zoom, offset: .zero)
-        let p = t.screen(target)
-        offset = CGSize(width: viewSize.width / 2 - p.x, height: viewSize.height / 2 - p.y)
+        let usable = viewSize.width - (48 + Nibiru.Space.l + Nibiru.Space.s)   // minus the toolbar strip
+        var center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
+        let target: CGPoint
+        if let f = store.myFix, SiteMap.contains(f) {
+            target = SiteMap.point(f)
+        } else {
+            target = CGPoint(x: SiteMap.siteRect.midX, y: SiteMap.siteRect.midY)
+            let fitK = min((usable - 2 * Nibiru.Space.xxl) / SiteMap.siteRect.width,   // room for edge labels
+                           (viewSize.height - 320) / SiteMap.siteRect.height)   // top pill + next-set card
+            zoom = fitK / MapTransform(view: viewSize, zoom: 1, offset: .zero).k
+            baseZoom = zoom
+            center.x = usable / 2
+        }
+        let p = MapTransform(view: viewSize, zoom: zoom, offset: .zero).screen(target)
+        offset = CGSize(width: center.x - p.x, height: center.y - p.y)
         baseOffset = offset
     }
 
@@ -335,6 +360,14 @@ struct MapTransform {
     func site(_ s: CGPoint) -> CGPoint {
         CGPoint(x: (s.x - view.width / 2 - offset.width) / k + SiteMap.size.width / 2,
                 y: (s.y - view.height / 2 - offset.height) / k + SiteMap.size.height / 2)
+    }
+}
+
+private extension View {
+    /// Records this view's on-screen frame under `key` (cleared when it disappears).
+    func tracksFrame(_ key: String, in frames: Binding<[String: CGRect]>) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.wrappedValue[key] = $0 }
+            .onDisappear { frames.wrappedValue[key] = nil }
     }
 }
 

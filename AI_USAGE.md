@@ -11,8 +11,11 @@
 |---|---|---|---|
 | `SPEC.md` | scris înainte de eveniment (fără cod), cercetare asistată de AI | — | Permis de Art. 5.2 |
 | `AGENTS.md`, `CLAUDE.md` | asistat | Claude Code | |
-| `Constellation-Logo.svg`, `Constellation/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png` | generate | Codex | Logo vectorial și iconiță iOS 1024×1024, pe negru cu stele roz `#FFA0D1`; fără marca NIBIRU |
+| `Constellation-Logo.svg`, `Constellation/AppIcon.icon` | generate în Codex și Icon Composer | Codex | Logo vectorial și iconiță iOS în Icon Composer, pe negru cu stele roz `#FFA0D1`; fără marca NIBIRU |
+| `Constellation/Map/MapScreen.swift` | asistat | Codex GPT-6 | Harta oficială ca fundal, cu markere și etichete pentru locațiile din legendă (Claude Code) |
+| `Constellation/Map/POIMarkers.swift`, POI-urile din `SiteMap.swift` | generat, integrat de Claude Code | Codex GPT (orchestrat de Claude Code) | Markere SF Symbols per tip; locațiile din legenda hărții oficiale plasate pe hartă |
 | `dashboard/index.html` | generat | Claude Code | Dashboard F8: heatmap Canvas 2D pe harta oficială, generator simulat, suprimare k, flux SOS fictiv |
+| `Constellation/Core`, `Constellation/Mesh`, `Constellation/Messages`, `dashboard/gateway.py`, flux SOS live din `dashboard/index.html` | asistat | Codex GPT-6 | Cerere de ajutor BLE, gateway HTTP local, confirmare staff și UI; prototip de demo |
 
 ## Biblioteci și asset-uri terțe
 | Nume | Licență | Unde |
