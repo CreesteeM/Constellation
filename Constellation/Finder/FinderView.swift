@@ -6,6 +6,7 @@ import VisionKit
 struct FinderView: View {
     @Environment(ConstellationStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let memberId: UUID
 
     @State private var pulse = false
@@ -46,9 +47,11 @@ struct FinderView: View {
                 }
             } else {
                 Nibiru.bg.ignoresSafeArea()
-                Circle().fill(color).blur(radius: 120).opacity(glowOpacity(d)).frame(width: 420)
-                    .scaleEffect(pulse ? 1.08 : 0.92)
-                    .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: pulse)
+                RadialGradient(colors: [color.opacity(glowOpacity(d)), color.opacity(0.09), .clear],
+                               center: .center, startRadius: 18, endRadius: 315)
+                    .scaleEffect(pulse && !reduceMotion ? 1.08 : 0.94)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 2.2).repeatForever(autoreverses: true), value: pulse)
+                    .ignoresSafeArea()
             }
 
             if cameraPreview && cameraUnavailable {
@@ -59,7 +62,7 @@ struct FinderView: View {
             VStack(spacing: Nibiru.Space.xl) {
                 VStack(spacing: 4) {
                     HStack(spacing: 6) {
-                        NibiruCaption(text: "Final approach")
+                        NibiruCaption(text: "Ultimii metri")
                         if finder.isSimulated {
                             Text("DEMO")
                                 .font(.system(size: 10, weight: .heavy))
@@ -73,7 +76,7 @@ struct FinderView: View {
                 .padding(.top, Nibiru.Space.xxl)
                 Spacer()
 
-                    if cameraPreview {
+                    if cameraPreview && !found {
                         VStack(spacing: 14) {
                             HStack(spacing: 8) {
                                 Circle()
@@ -101,16 +104,16 @@ struct FinderView: View {
                                         .foregroundStyle(LinearGradient(colors: [.white, Nibiru.pink], startPoint: .top, endPoint: .bottom))
                                         .rotationEffect(.radians(Double(az)))
                                         .shadow(color: Nibiru.pink.opacity(0.8), radius: 16)
-                                        .animation(.spring(response: 0.42, dampingFraction: 0.72), value: az)
-                                        .symbolEffect(.pulse, options: .repeating)
+                                        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.72), value: az)
+                                        .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
                                 } else {
-                                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
                                         let phase = timeline.date.timeIntervalSinceReferenceDate
                                             .truncatingRemainder(dividingBy: 2.4) / 2.4
                                         Image(systemName: "location.north.fill")
                                             .font(.system(size: 72, weight: .bold))
                                             .foregroundStyle(LinearGradient(colors: [.white, Nibiru.pink], startPoint: .top, endPoint: .bottom))
-                                            .rotationEffect(.degrees(phase * 360))
+                                            .rotationEffect(.degrees(reduceMotion ? 0 : phase * 360))
                                             .shadow(color: Nibiru.pink.opacity(0.8), radius: 16)
                                     }
                                 }
@@ -146,33 +149,42 @@ struct FinderView: View {
                         .overlay(RoundedRectangle(cornerRadius: 26).stroke(.white.opacity(0.14), lineWidth: 1))
                     }
 
-                if found {
-                    Text("V-ați regăsit!").nibiruDisplay(40).foregroundStyle(Nibiru.pink)
-                    Image(systemName: "sparkles").font(.system(size: 90)).foregroundStyle(Nibiru.pink).symbolEffect(.bounce, options: .repeating)
-                } else if !cameraPreview, let az = finder.azimuth {
-                    Image(systemName: "location.north.fill")
-                        .font(.system(size: 150))
-                        .foregroundStyle(LinearGradient(colors: [.white, color], startPoint: .top, endPoint: .bottom))
-                        .rotationEffect(.radians(Double(az)))
-                        .animation(.smooth(duration: 0.25), value: az)
-                        .shadow(color: color, radius: 24)
-                } else if !cameraPreview {
-                    rings(color)
-                }
-
-                if let d, !found && !cameraPreview {
-                    Text(String(format: "%.1f m", d).replacingOccurrences(of: ".", with: ","))
-                        .font(Nibiru.number(72)).contentTransition(.numericText())
-                        .animation(.snappy, value: d)
+                if found || !cameraPreview {
+                    ZStack {
+                        if found {
+                            ReunionView(color: color).transition(.opacity)
+                        } else {
+                            VStack(spacing: 18) {
+                                if let az = finder.azimuth {
+                                    FinderDial(azimuth: az, distance: d, color: color)
+                                        .frame(maxWidth: 232, maxHeight: 232)
+                                } else {
+                                    rings(color)
+                                }
+                                if let d {
+                                    Text("\(d.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "ro_RO")))) m")
+                                        .font(Nibiru.number(68)).lineLimit(1).minimumScaleFactor(0.65)
+                                        .contentTransition(.numericText(value: Double(d)))
+                                        .animation(reduceMotion ? nil : .snappy(duration: 0.27), value: d)
+                                }
+                            }
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.82).combined(with: .opacity))
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: found)
                 }
 
                 VStack(spacing: 8) {
-                    if !cameraPreview {
+                    if !cameraPreview && !found {
                         Text(proximity.label).font(.system(size: 17, weight: .semibold))
+                            .contentTransition(.opacity)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: proximity)
                         ProximityBar(proximity: proximity).frame(width: 200)
                     }
-                    Text(cameraPreview ? "" : (found ? "" : statusText(finder.state, hasDirection: finder.azimuth != nil)))
-                        .font(.system(size: 14)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
+                    if !cameraPreview && !found {
+                        Text(statusText(finder.state, hasDirection: finder.azimuth != nil))
+                            .font(.system(size: 14)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
+                    }
                     if !found && !cameraPreview && finder.azimuth == nil {
                         Text(finder.cameraDenied && !finder.isSimulated
                              ? "Fără acces la cameră, iPhone-ul măsoară doar distanța."
@@ -218,7 +230,7 @@ struct FinderView: View {
                         }
 
                         // Camera Assistance already holds the camera; a live preview would stop the arrow.
-                        if !finder.usesCamera {
+                        if !finder.usesCamera && !found {
                         Button {
                             if cameraPreview {
                                 withAnimation(.easeInOut(duration: 0.25)) { cameraPreview = false }
@@ -257,7 +269,7 @@ struct FinderView: View {
             if isFound { store.markReunion(with: memberId) }
         }
         .onAppear {
-            pulse = true
+            pulse = !reduceMotion
             // Also when a passive session (they looked for us first) already runs: opening the Finder
             // turns it into our own search, with the camera and automatic resends.
             let f = store.finder
@@ -305,7 +317,7 @@ struct FinderView: View {
 
     private func glowOpacity(_ d: Float?) -> Double {
         guard let d else { return 0.25 }
-        return 0.25 + 0.55 * Double(max(0, 1 - d / 10))
+        return 0.25 + 0.23 * Double(max(0, 1 - d / 10))
     }
 
     private func rings(_ color: Color) -> some View {
@@ -313,8 +325,8 @@ struct FinderView: View {
             ForEach(0 ..< 3, id: \.self) { i in
                 Circle().stroke(color.opacity(0.6 - Double(i) * 0.15), lineWidth: 2)
                     .frame(width: CGFloat(80 + i * 60))
-                    .scaleEffect(pulse ? 0.85 : 1.05)
-                    .animation(.easeInOut(duration: 1.4).repeatForever().delay(Double(i) * 0.2), value: pulse)
+                    .scaleEffect(pulse && !reduceMotion ? 0.85 : 1.05)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.4).repeatForever().delay(Double(i) * 0.2), value: pulse)
             }
         }
         .frame(height: 220)
