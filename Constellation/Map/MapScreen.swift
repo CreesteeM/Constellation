@@ -400,11 +400,14 @@ struct MapScreen: View {
                     }
                 }
             }
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 6) {
-                    ForEach([0, 15, 30, 60], id: \.self) { m in
-                        GlassChip(title: m == 0 ? "Acum" : m < 60 ? "în \(m) min" : "într-o oră",
-                                  selected: m == pinInMinutes) { pinInMinutes = m }
+            ScrollView(.horizontal, showsIndicators: false) {
+                GlassEffectContainer(spacing: 6) {
+                    HStack(spacing: 6) {
+                        ForEach([0, 15, 30, 60], id: \.self) { m in
+                            GlassChip(title: m == 0 ? "Acum" : m < 60 ? "în \(m) min" : "într-o oră",
+                                      selected: m == pinInMinutes) { pinInMinutes = m }
+                                .fixedSize()
+                        }
                     }
                 }
             }
