@@ -302,12 +302,16 @@ final class ConstellationStore {
         mesh.helloValue = ephemeral.id
     }
 
-    /// Own position every 20 s, or on > 10 m movement (SPEC §6.5, foreground cadence).
+    /// Own position on > 15 m movement (at most every 10 s), else a 60 s heartbeat. Most of a crowd
+    /// stands still at a stage: the heartbeat, not movement, dominates mesh traffic (SPEC §6.5).
     private func publishLocation(force: Bool) {
         guard let me, var fix = myFix else { return }
         if demoMode { fix.timestamp = .now; myFix = fix }
-        if !force, let last = lastPublish,
-           Date.now.timeIntervalSince(last.at) < 20, SiteMap.distance(last.fix, fix) < 10 { return }
+        if !force, let last = lastPublish {
+            let age = Date.now.timeIntervalSince(last.at)
+            let moved = SiteMap.distance(last.fix, fix) >= 15
+            guard age >= 60 || (moved && age >= 10) else { return }
+        }
         lastPublish = (.now, fix)
         if let old = latestLocPacket[me.id] { gossip.drop(old.id) }
         if let p = originate(.loc(memberId: me.id, name: me.name, color: UInt8(me.colorIndex), fix: fix)) {
@@ -324,17 +328,29 @@ final class ConstellationStore {
         return p
     }
 
-    /// A new neighbour: hand it everything still alive (store-and-forward).
+    /// A new neighbour: hand it everything still alive (store-and-forward), ours and SOS first.
     private func syncLink(_ link: UUID) {
-        for p in gossip.outbox().reversed() { mesh.send(p.encoded, to: link) }
+        for p in gossip.outbox().reversed() { mesh.send(p.encoded, to: link, essential: gossip.isPriority(p.id)) }
     }
 
     private func receive(_ data: Data) {
         guard let p = Packet(data) else { return }
-        guard case let .new(relay) = gossip.receive(p) else { return }
-        if let relay { mesh.broadcast(relay.encoded) }         // blind relay, ours or strangers'
+        let priority = p.type == .sos || (crypto?.owns(p) ?? false)
+        guard case let .new(relay) = gossip.receive(p, priority: priority) else { return }
+        if let relay { self.relay(relay, priority: priority) }
         guard let payload = crypto?.open(p) else { return }
         handle(payload, packet: p)
+    }
+
+    /// Ours and SOS go out at once. Strangers' packets wait a random jitter and are dropped if enough
+    /// neighbours already rebroadcast them (counter-based suppression, see `Gossip`).
+    private func relay(_ p: Packet, priority: Bool) {
+        guard !priority else { mesh.broadcast(p.encoded); return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Double.random(in: Gossip.relayJitter)))
+            guard let self, self.gossip.shouldRelay(p.id) else { return }
+            self.mesh.broadcast(p.encoded, essential: false)
+        }
     }
 
     private func handle(_ payload: Payload, packet p: Packet) {

@@ -89,6 +89,39 @@ struct MeshTests {
         #expect(g.receive(old) == .expired)
     }
 
+    @Test func gossipCrowdRules() throws {
+        var g = Gossip()
+        let now = Date.now
+        let stranger = GroupCrypto(keyData: .random(32))
+        let sender = Data.random(8)
+        func loc(_ at: Date) throws -> Packet {
+            try stranger.packet(.loc(memberId: UUID(), name: "X", color: 1, fix: fix), sender: sender, now: at)
+        }
+
+        // Only the newest loc per sender is held; an older one arriving later is not relayed.
+        let newer = try loc(now), older = try loc(now.addingTimeInterval(-60))
+        #expect(g.receive(newer, now: now) != .duplicate)
+        #expect(g.receive(older, now: now) == .new(relay: nil))
+        let newest = try loc(now.addingTimeInterval(1))
+        _ = g.receive(newest, now: now)
+        #expect(g.held.keys.sorted { $0.base64EncodedString() < $1.base64EncodedString() }
+                == [newest.id].sorted { $0.base64EncodedString() < $1.base64EncodedString() })
+
+        // Counter-based suppression: enough echoes cancel a stranger's relay.
+        #expect(g.shouldRelay(newest.id))
+        for _ in 0 ..< Gossip.suppressAfterCopies { _ = g.receive(newest, now: now) }
+        #expect(!g.shouldRelay(newest.id))
+
+        // Ours go first in the outbox and survive eviction when strangers flood the store.
+        let ours = try crypto.packet(.ack(messageId: UUID(), by: UUID()), sender: .random(8), now: now)
+        _ = g.receive(ours, priority: true, now: now)
+        for _ in 0 ... Gossip.maxHeld {
+            _ = g.receive(try stranger.packet(.ack(messageId: UUID(), by: UUID()), sender: .random(8), now: now), now: now)
+        }
+        #expect(g.held.count == Gossip.maxHeld)
+        #expect(g.outbox(now: now).first?.id == ours.id)
+    }
+
     @Test func joinURLRoundTrips() throws {
         let g = GroupInfo(key: .random(32), name: "Gașca de vară")
         let back = try #require(GroupInfo(joinURL: g.joinURL))
