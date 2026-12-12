@@ -9,6 +9,8 @@ struct ConstellationApp: App {
             Group {
                 if store.group == nil {
                     OnboardingView()
+                } else if store.permissionGuidePending {
+                    PermissionGuideView()
                 } else {
                     MapScreen()
                 }

@@ -21,6 +21,7 @@ final class ConstellationStore {
     private(set) var myFix: Fix?
     private(set) var neighborCount = 0
     private(set) var demoMode = false
+    private(set) var permissionGuidePending = false
     private(set) var demoAnchor: Date?
     private(set) var simulatedFriends = false
     private(set) var recap = RecapStats()
@@ -49,10 +50,19 @@ final class ConstellationStore {
 
     static let staleAfter: TimeInterval = 10 * 60
     static let stretchedLineMeters = 150.0
+    private static let permissionGuideCompletedKey = "permissionGuide.completed"
 
     init() {
         load()
-        if group != nil { startServices() }
+        if group != nil {
+            let defaults = UserDefaults.standard
+            if defaults.object(forKey: Self.permissionGuideCompletedKey) == nil {
+                permissionGuidePending = true
+            } else {
+                permissionGuidePending = !defaults.bool(forKey: Self.permissionGuideCompletedKey)
+            }
+            startServices()
+        }
     }
 
     // MARK: - Derived
@@ -89,6 +99,8 @@ final class ConstellationStore {
         let me = Me(id: UUID(), name: myName, colorIndex: 0)
         self.me = me
         group = GroupInfo(key: .random(32), name: "Constelația lui \(myName)")
+        permissionGuidePending = true
+        UserDefaults.standard.set(false, forKey: Self.permissionGuideCompletedKey)
         startServices()
         save()
     }
@@ -97,6 +109,8 @@ final class ConstellationStore {
         let id = UUID()
         me = Me(id: id, name: myName, colorIndex: Int(id.uuid.0 % 7) + 1)
         group = info
+        permissionGuidePending = true
+        UserDefaults.standard.set(false, forKey: Self.permissionGuideCompletedKey)
         startServices()
         save()
     }
@@ -265,22 +279,33 @@ final class ConstellationStore {
         mesh.onPeersChanged = { [weak self] n in self?.neighborCount = n }
         mesh.start()
 
-        location.onFix = { [weak self] fix in self?.gotGPS(fix) }
-        location.start()
+        // Location and notification prompts are requested by the onboarding guide, one at a time.
 
         finder.sendToken = { [weak self] to, token in
             guard let me = self?.me else { return }
             self?.originate(.niTok(from: me.id, to: to, token: token))
         }
 
-        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
-        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
-
         ticker?.invalidate()
         ticker = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.onTick() }
         }
         syncLiveActivity(force: true)
+    }
+
+    func requestLocationForOnboarding() {
+        location.onFix = { [weak self] fix in self?.gotGPS(fix) }
+        location.start()
+    }
+
+    func finishPermissionGuide() {
+        permissionGuidePending = false
+        UserDefaults.standard.set(true, forKey: Self.permissionGuideCompletedKey)
+    }
+
+    func requestNotificationsForOnboarding() async {
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
     private func onTick() {
