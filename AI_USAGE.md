@@ -17,6 +17,7 @@
 | `Constellation/Map/POIMarkers.swift`, POI-urile din `SiteMap.swift` | generat, integrat de Claude Code | Codex GPT (orchestrat de Claude Code) | Markere SF Symbols per tip; locațiile din legenda hărții oficiale plasate pe hartă |
 | `dashboard/index.html` | generat | Claude Code | Dashboard F8: heatmap Canvas 2D pe harta oficială, generator simulat, suprimare k, flux SOS fictiv |
 | `Constellation/Core`, `Constellation/Mesh`, `Constellation/Messages`, `dashboard/gateway.py`, flux SOS live din `dashboard/index.html` | asistat | Codex GPT-6 | Cerere de ajutor BLE, gateway HTTP local, confirmare staff și UI; prototip de demo |
+| `Config/Constellation-Info.plist`, `project.yml` | asistat | Codex GPT-6 | Descrierea permisiunii de rețea locală și excepția ATS strict pentru gateway-ul LAN de demo |
 
 ## Biblioteci și asset-uri terțe
 | Nume | Licență | Unde |

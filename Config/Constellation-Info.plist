@@ -26,12 +26,19 @@
 	<string>Ca să scanezi codul QR și, dacă activezi Asistență cameră, să folosească ARKit pentru a îmbunătăți direcția către prietenul pe care îl cauți.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ca să le arăți prietenilor unde ești pe harta NIBIRU, chiar și offline.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Conectează-te la gateway-ul local de demo pentru a trimite cererile de ajutor către personal.</string>
 	<key>NSNearbyInteractionUsageDescription</key>
 	<string>Ca să-ți arate săgeata spre prietenul aflat la câțiva metri.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Ca să salvezi recap-ul serii în Poze.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>UIAppFonts</key>
 	<array>
 		<string>SpaceGrotesk.ttf</string>
