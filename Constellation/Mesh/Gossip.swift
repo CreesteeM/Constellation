@@ -68,6 +68,34 @@ nonisolated struct Gossip: Sendable {
             .prefix(limit).map { $0 }
     }
 
+    /// Held packets as bytes, so a relay survives iOS killing the app: [priority 1][len 2][packet]…
+    func archive() -> Data {
+        var out = Data()
+        for p in held.values.sorted(by: { $0.id.lexicographicallyPrecedes($1.id) }) {   // stable bytes
+            let bytes = p.encoded
+            out.append(priority.contains(p.id) ? 1 : 0)
+            out.append(UInt8(bytes.count >> 8)); out.append(UInt8(bytes.count & 0xFF))
+            out.append(bytes)
+        }
+        return out
+    }
+
+    /// Takes back what `archive` wrote; expired packets are dropped, the rest are relayable again.
+    mutating func restore(_ data: Data, now: Date = .now) {
+        var i = data.startIndex
+        while i + 3 <= data.endIndex {
+            let isPriority = data[i] == 1
+            let len = Int(data[i + 1]) << 8 | Int(data[i + 2])
+            let end = i + 3 + len
+            guard end <= data.endIndex else { return }
+            if let p = Packet(data.subdata(in: i + 3 ..< end)), Self.expiry(p) > now, held[p.id] == nil {
+                seen[p.id] = Self.expiry(p)
+                hold(p, priority: isPriority)
+            }
+            i = end
+        }
+    }
+
     mutating func prune(now: Date = .now) {
         seen = seen.filter { $0.value > now }
         held = held.filter { Self.expiry($0.value) > now }

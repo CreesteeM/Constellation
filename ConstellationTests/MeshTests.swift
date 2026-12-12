@@ -89,6 +89,26 @@ struct MeshTests {
         #expect(g.receive(old) == .expired)
     }
 
+    @Test func gossipSurvivesRestart() throws {
+        var g = Gossip()
+        let ours = try crypto.packet(.ack(messageId: UUID(), by: UUID()), sender: .random(8))
+        g.originate(ours)
+        let stranger = try GroupCrypto(keyData: .random(32)).packet(.ack(messageId: UUID(), by: UUID()), sender: .random(8))
+        _ = g.receive(stranger)
+
+        var restored = Gossip()
+        restored.restore(g.archive())
+        #expect(Set(restored.outbox().map(\.id)) == [ours.id, stranger.id])
+        #expect(restored.outbox().first?.id == ours.id)              // priority kept
+        #expect(restored.receive(stranger) == .duplicate)            // not shown twice after restart
+        #expect(restored.archive() == g.archive())
+
+        var later = Gossip()
+        later.restore(g.archive(), now: .now.addingTimeInterval(7 * 3600))
+        #expect(later.outbox(now: .now.addingTimeInterval(7 * 3600)).isEmpty)   // expired ones dropped
+        later.restore(Data([1, 0xFF]))                                          // truncated file is ignored
+    }
+
     @Test func gossipCrowdRules() throws {
         var g = Gossip()
         let now = Date.now
