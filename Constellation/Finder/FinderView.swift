@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import VisionKit
 
 /// Final approach (SPEC F4 / §7.4): UWB arrow + distance; falls back to BLE hot/cold.
 struct FinderView: View {
@@ -7,6 +9,10 @@ struct FinderView: View {
     let memberId: UUID
 
     @State private var pulse = false
+    @State private var cameraPreview = false
+    @State private var showCameraPermissionGuide = false
+    @State private var cameraUnavailable = false
+    @AppStorage("finder.cameraPermissionExplained") private var cameraPermissionExplained = false
 
     var body: some View {
         let finder = store.finder
@@ -16,10 +22,37 @@ struct FinderView: View {
         let found = (d ?? .infinity) < 1
 
         ZStack {
-            Nibiru.bg.ignoresSafeArea()
-            Circle().fill(color).blur(radius: 120).opacity(glowOpacity(d)).frame(width: 420)
-                .scaleEffect(pulse ? 1.08 : 0.92)
-                .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: pulse)
+            if cameraPreview {
+                if DataScannerViewController.isSupported && !cameraUnavailable {
+                    FinderCameraPreview {
+                        withAnimation(.snappy) { cameraUnavailable = true }
+                    }
+                        .ignoresSafeArea()
+                        .overlay(.black.opacity(0.35))
+                        .overlay(alignment: .top) {
+                            LinearGradient(colors: [.black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 190)
+                                .ignoresSafeArea(edges: .top)
+                        }
+                        .overlay(alignment: .bottom) {
+                            LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 250)
+                                .ignoresSafeArea(edges: .bottom)
+                        }
+                } else {
+                    Nibiru.bg.ignoresSafeArea()
+                }
+            } else {
+                Nibiru.bg.ignoresSafeArea()
+                Circle().fill(color).blur(radius: 120).opacity(glowOpacity(d)).frame(width: 420)
+                    .scaleEffect(pulse ? 1.08 : 0.92)
+                    .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: pulse)
+            }
+
+            if cameraPreview && cameraUnavailable {
+                cameraUnavailableCard
+                    .padding(Nibiru.Space.xl)
+            }
 
             VStack(spacing: Nibiru.Space.xl) {
                 VStack(spacing: 4) {
@@ -38,33 +71,108 @@ struct FinderView: View {
                 .padding(.top, Nibiru.Space.xxl)
                 Spacer()
 
+                    if cameraPreview {
+                        VStack(spacing: 14) {
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(finder.azimuth == nil ? Color(hex: 0xFFD268) : Nibiru.pink)
+                                    .frame(width: 8, height: 8)
+                                Text(finder.azimuth == nil
+                                     ? (finder.state == .ranging ? "CAUTĂ DIRECȚIA" : "CONECTARE UWB")
+                                     : "DIRECȚIE FIXATĂ")
+                                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                    .tracking(1)
+                                Spacer(minLength: 4)
+                                Text(m?.name ?? "Colegul tău")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+
+                            ZStack {
+                                Circle().stroke(.white.opacity(0.18), lineWidth: 1)
+                                    .frame(width: 142, height: 142)
+                                Circle().stroke(.white.opacity(0.09), lineWidth: 1)
+                                    .frame(width: 98, height: 98)
+                                if let az = finder.azimuth {
+                                    Image(systemName: "location.north.fill")
+                                        .font(.system(size: 66, weight: .bold))
+                                        .foregroundStyle(LinearGradient(colors: [.white, Nibiru.pink], startPoint: .top, endPoint: .bottom))
+                                        .rotationEffect(.radians(Double(az)))
+                                        .shadow(color: Nibiru.pink.opacity(0.8), radius: 16)
+                                        .animation(.spring(response: 0.42, dampingFraction: 0.72), value: az)
+                                        .symbolEffect(.pulse, options: .repeating)
+                                } else {
+                                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                                        let phase = timeline.date.timeIntervalSinceReferenceDate
+                                            .truncatingRemainder(dividingBy: 2.4) / 2.4
+                                        Image(systemName: "location.north.fill")
+                                            .font(.system(size: 72, weight: .bold))
+                                            .foregroundStyle(LinearGradient(colors: [.white, Nibiru.pink], startPoint: .top, endPoint: .bottom))
+                                            .rotationEffect(.degrees(phase * 360))
+                                            .shadow(color: Nibiru.pink.opacity(0.8), radius: 16)
+                                    }
+                                }
+                            }
+                            .frame(height: 142)
+
+                            Text(cameraGuidance(state: finder.state, hasDirection: finder.azimuth != nil,
+                                                found: found, name: m?.name))
+                                .font(.system(size: 14, weight: .semibold))
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let d {
+                                Text(String(format: "%.1f m", d).replacingOccurrences(of: ".", with: ","))
+                                    .font(Nibiru.number(30))
+                                VStack(spacing: 4) {
+                                    ProgressView(value: max(0, min(1, 1 - Double(d) / 10)))
+                                        .tint(Nibiru.pink)
+                                        .animation(.easeInOut(duration: 0.5), value: d)
+                                    HStack {
+                                        Text("10 m")
+                                        Spacer()
+                                        Text("1 m")
+                                    }
+                                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                                    .foregroundStyle(.white.opacity(0.65))
+                                }
+                                .frame(width: 190)
+                            }
+                        }
+                        .padding(18)
+                        .frame(maxWidth: 310)
+                        .background(.ultraThinMaterial.opacity(0.88), in: .rect(cornerRadius: 26))
+                        .overlay(RoundedRectangle(cornerRadius: 26).stroke(.white.opacity(0.14), lineWidth: 1))
+                    }
+
                 if found {
                     Text("V-ați regăsit!").nibiruDisplay(40).foregroundStyle(Nibiru.pink)
                     Image(systemName: "sparkles").font(.system(size: 90)).foregroundStyle(Nibiru.pink).symbolEffect(.bounce, options: .repeating)
-                } else if let az = finder.azimuth {
+                } else if !cameraPreview, let az = finder.azimuth {
                     Image(systemName: "location.north.fill")
                         .font(.system(size: 150))
                         .foregroundStyle(LinearGradient(colors: [.white, color], startPoint: .top, endPoint: .bottom))
                         .rotationEffect(.radians(Double(az)))
                         .animation(.smooth(duration: 0.25), value: az)
                         .shadow(color: color, radius: 24)
-                } else {
+                } else if !cameraPreview {
                     rings(color)
                 }
 
-                if let d, !found {
+                if let d, !found && !cameraPreview {
                     Text(String(format: "%.1f m", d).replacingOccurrences(of: ".", with: ","))
                         .font(Nibiru.number(72)).contentTransition(.numericText())
                         .animation(.snappy, value: d)
                 }
 
                 VStack(spacing: 8) {
-                    Text(m?.proximity.label ?? "").font(.system(size: 17, weight: .semibold))
-                    ProximityBar(proximity: m?.proximity ?? .outOfRange).frame(width: 200)
-                    Text(found ? "" : statusText(finder.state, hasDirection: finder.azimuth != nil))
+                    if !cameraPreview {
+                        Text(m?.proximity.label ?? "").font(.system(size: 17, weight: .semibold))
+                        ProximityBar(proximity: m?.proximity ?? .outOfRange).frame(width: 200)
+                    }
+                    Text(cameraPreview ? "" : (found ? "" : statusText(finder.state, hasDirection: finder.azimuth != nil)))
                         .font(.system(size: 14)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
-                    if !found {
-                        Text("Pentru săgeata UWB, ține Constellation deschisă pe ambele telefoane. Și tu vei vedea distanța și direcția către prietenul care te caută.")
+                    if !found && !cameraPreview {
+                        Text("Ține Constellation deschisă pe ambele telefoane. Pentru direcție, apropiați-vă la câțiva metri, ține telefonul vertical cu camera din spate spre coleg și rotește-te încet.")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Nibiru.textMuted)
                             .multilineTextAlignment(.center)
@@ -76,50 +184,28 @@ struct FinderView: View {
 
                 GlassEffectContainer(spacing: Nibiru.Space.m) {
                     VStack(spacing: Nibiru.Space.m) {
-                        if finder.isSimulated || NearbyFinder.supportsCameraAssist {
-                            Toggle(isOn: Binding(
-                                get: { store.finder.cameraAssist },
-                                set: { store.finder.cameraAssist = $0 }
-                            )) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: finder.cameraAssist ? "camera.fill" : "camera")
-                                        .foregroundStyle(Nibiru.pink)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(finder.isSimulated ? "Asistență cameră · demo" : "Asistență cameră")
-                                            .font(.system(size: 14, weight: .semibold))
-                                        Text(finder.isSimulated
-                                             ? "Simulează o direcție mai stabilă la distanță mai mare"
-                                             : "Ajută săgeata în locuri aglomerate")
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(Nibiru.textMuted)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                }
+                        Button {
+                            if cameraPreview {
+                                withAnimation(.easeInOut(duration: 0.25)) { cameraPreview = false }
+                            } else if cameraPermissionExplained && DataScannerViewController.isAvailable {
+                                cameraUnavailable = false
+                                withAnimation(.easeInOut(duration: 0.25)) { cameraPreview = true }
+                            } else {
+                                showCameraPermissionGuide = true
                             }
-                            .tint(Nibiru.pink)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .glassEffect(.regular, in: .rect(cornerRadius: Nibiru.Radius.base))
-                            .accessibilityHint(finder.isSimulated
-                                ? "În demo, extinde raza simulată a săgeții; nu pornește camera reală."
-                                : "Activează ARKit pentru a îmbunătăți direcția UWB. Poate solicita acces la cameră.")
-                        } else {
-                            Label {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Asistență cameră indisponibilă")
-                                        .font(.system(size: 13, weight: .semibold))
-                                    Text("Te ghidează în continuare distanța și proximitatea Bluetooth.")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(Nibiru.textMuted)
-                                }
-                            } icon: {
-                                Image(systemName: "camera.slash").foregroundStyle(Nibiru.textMuted)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                            .padding(12)
-                            .background(Nibiru.card, in: .rect(cornerRadius: Nibiru.Radius.base))
+                        } label: {
+                            Label(cameraPreview ? "Oprește camera" : "Pornește camera live", systemImage: cameraPreview ? "video.slash" : "video")
+                                .font(.system(size: 15, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.nibiruPink)
+                        .accessibilityHint("Arată imaginea camerei cu o săgeată animată spre coleg.")
+
+                        if cameraPreview && !DataScannerViewController.isSupported {
+                            Text("Camera nu este disponibilă pe acest dispozitiv sau accesul este oprit în Setări.")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Nibiru.textMuted)
+                                .multilineTextAlignment(.center)
                         }
                         Button("Gata, l-am găsit") { dismiss() }
                             .buttonStyle(.nibiruPink)
@@ -136,6 +222,32 @@ struct FinderView: View {
             if store.finder.peer != memberId || store.finder.state == .idle { store.startFinding(memberId) }
         }
         .onDisappear { store.stopFinding() }
+        .sheet(isPresented: $showCameraPermissionGuide) {
+            CameraPermissionGuide {
+                cameraPermissionExplained = true
+                cameraUnavailable = false
+                cameraPreview = true
+                showCameraPermissionGuide = false
+            }
+        }
+    }
+
+    private var cameraUnavailableCard: some View {
+        VStack(spacing: Nibiru.Space.m) {
+            Image(systemName: "camera.fill").font(.system(size: 30)).foregroundStyle(Nibiru.pink)
+            Text("Accesul la cameră e oprit").nibiruDisplay(22).multilineTextAlignment(.center)
+            Text("Activează-l din Configurări → Constellation → Cameră, apoi revino aici.")
+                .font(.system(size: 14)).foregroundStyle(Nibiru.textMuted).multilineTextAlignment(.center)
+            Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
+                Label("Deschide Configurări", systemImage: "arrow.up.forward.app")
+                    .font(.system(size: 15, weight: .bold)).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.nibiruPink)
+        }
+        .padding(22)
+        .frame(maxWidth: 340)
+        .background(Nibiru.card, in: .rect(cornerRadius: 26))
+        .overlay(RoundedRectangle(cornerRadius: 26).stroke(Nibiru.pinkBorder, lineWidth: 1))
     }
 
     private func glowOpacity(_ d: Float?) -> Double {
@@ -155,6 +267,22 @@ struct FinderView: View {
         .frame(height: 220)
     }
 
+    private func cameraGuidance(state: NearbyFinder.State, hasDirection: Bool, found: Bool, name: String?) -> String {
+        if found { return "Ești la mai puțin de un metru de \(name ?? "colegul tău")!" }
+        switch state {
+        case .unsupported: return "Telefonul nu are UWB. Folosește indicatorul Bluetooth de pe harta prietenilor."
+        case .denied: return "Permite Interacțiunea în apropiere în Configurări ca să primești direcția."
+        case .waiting: return "Așteptăm colegul. Ține Constellation deschisă și pe telefonul lui."
+        case .suspended: return "Revino în aplicație ca să continui căutarea."
+        case .lost: return "Semnalul s-a pierdut. Apropie-te și rotește-te încet pentru reconectare."
+        case .idle: return "Pornește căutarea UWB ca să primești direcția."
+        case .ranging:
+            return hasDirection
+                ? "Ține telefonul îndreptat după săgeată și mergi încet spre \(name ?? "colegul tău")."
+                : "Rotește-te încet pe loc, cu telefonul vertical. Săgeata se oprește când UWB fixează direcția."
+        }
+    }
+
     private func statusText(_ s: NearbyFinder.State, hasDirection: Bool) -> String {
         switch s {
         case .unsupported: "Telefonul ăsta nu are Ultra Wideband. Urmează indicatorul cald/rece."
@@ -163,7 +291,77 @@ struct FinderView: View {
         case .suspended: "Revino în aplicație ca să continui."
         case .lost: "L-ai pierdut din rază — revino la cald/rece."
         case .idle: ""
-        case .ranging: hasDirection ? "Urmează săgeata." : "Ține telefonul vertical și rotește-te încet."
+        case .ranging: hasDirection ? "Urmează săgeata." : "Apropie-te la câțiva metri, ține camera din spate spre coleg și rotește-te încet pentru a fixa direcția."
+        }
+    }
+}
+
+private struct CameraPermissionGuide: View {
+    let onContinue: () -> Void
+    @State private var arrowMoves = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: Nibiru.Space.l) {
+            HStack {
+                NibiruCaption(text: "Un pas spre coleg")
+                Spacer()
+                Image(systemName: "camera.fill").foregroundStyle(Nibiru.pink)
+            }
+            .padding(.top, Nibiru.Space.xl)
+
+            Text("Pornește camera live").nibiruDisplay(30).multilineTextAlignment(.center)
+            Text("Camera îți arată imaginea în direct, cu săgeata UWB peste ea. Nu facem poze și nu înregistrăm video.")
+                .font(.system(size: 15)).foregroundStyle(Nibiru.textMuted)
+                .multilineTextAlignment(.center)
+
+            VStack(spacing: 0) {
+                Image(systemName: "camera.fill").font(.system(size: 25)).foregroundStyle(Nibiru.pink)
+                    .padding(.bottom, 10)
+                Text("„Constellation” dorește acces la cameră")
+                    .font(.system(size: 17, weight: .bold)).multilineTextAlignment(.center)
+                Text("Ca să-ți arate imaginea live în timp ce te ghidezi spre coleg.")
+                    .font(.system(size: 13)).foregroundStyle(Nibiru.textMuted)
+                    .multilineTextAlignment(.center).padding(.top, 6)
+                Divider().overlay(Nibiru.separator).padding(.top, 16)
+                HStack(spacing: 0) {
+                    Text("Nu permite")
+                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Nibiru.textMuted)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    Rectangle().fill(Nibiru.separator).frame(width: 1, height: 40)
+                    VStack(spacing: 2) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 13, weight: .heavy)).foregroundStyle(Nibiru.pink)
+                            .offset(y: arrowMoves && !reduceMotion ? 3 : -2)
+                        Text("Permite")
+                            .font(.system(size: 14, weight: .bold)).foregroundStyle(Nibiru.pink)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 6)
+                }
+            }
+            .padding(.horizontal, 18).padding(.top, 18)
+            .background(.white, in: .rect(cornerRadius: 20))
+
+            Button(action: onContinue) {
+                Text("Afișează permisiunea")
+                    .font(.system(size: 16, weight: .bold)).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.nibiruPink)
+            Text("Când apare fereastra iOS, apasă „Permite”.")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(Nibiru.textMuted)
+                .multilineTextAlignment(.center)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Nibiru.Space.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(StarfieldBackground(starCount: 34))
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
+                arrowMoves = true
+            }
         }
     }
 }

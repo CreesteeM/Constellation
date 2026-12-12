@@ -39,6 +39,7 @@ final class ConstellationStore {
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var tick = 0
     @ObservationIgnored private var sim: SimulatedFriends?
+    @ObservationIgnored private var demoSyncTimestamp: UInt32 = 0
 
     static let staleAfter: TimeInterval = 10 * 60
     static let stretchedLineMeters = 150.0
@@ -114,6 +115,18 @@ final class ConstellationStore {
         save()
     }
 
+    func send(text: String, to: UUID? = nil) {
+        guard let me else { return }
+        let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        guard !trimmed.isEmpty else { return }
+        let msg = ChatMessage(id: UUID(), from: me.id, to: to, preset: .custom,
+                              customText: trimmed, timestamp: Self.wholeSecond(.now))
+        messages.append(msg)
+        originate(.msg(msg))
+        sim?.react(to: msg)
+        save()
+    }
+
     func setSOSGatewayURL(_ value: String) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         sosGatewayURL = trimmed
@@ -143,8 +156,27 @@ final class ConstellationStore {
     func toggleDemo() {
         demoMode.toggle()
         demoAnchor = demoMode ? .now : nil
+        demoSyncTimestamp = UInt32(clamping: Int(Date.now.timeIntervalSince1970))
         if demoMode, myFix.map(SiteMap.contains) != true { setDemoPosition(SiteMap.demoStart.latitude, SiteMap.demoStart.longitude) }
         if !demoMode, let gpsFix { myFix = gpsFix }
+        if !demoMode, simulatedFriends { toggleSimulatedFriends() }
+        _ = originate(.demoSchedule(anchor: demoAnchor))
+        save()
+        syncLiveActivity(force: true)
+    }
+
+    private func applyDemoSchedule(_ anchor: Date?, timestamp: UInt32) {
+        guard timestamp >= demoSyncTimestamp else { return }
+        demoSyncTimestamp = timestamp
+        demoMode = anchor != nil
+        demoAnchor = anchor
+        if demoMode, myFix.map(SiteMap.contains) != true {
+            myFix = Fix(lat: SiteMap.demoStart.latitude, lon: SiteMap.demoStart.longitude,
+                        accuracy: 5, timestamp: .now, battery: LocationService.battery)
+            publishLocation(force: true)
+        } else if !demoMode, let gpsFix {
+            myFix = gpsFix
+        }
         if !demoMode, simulatedFriends { toggleSimulatedFriends() }
         save()
         syncLiveActivity(force: true)
@@ -353,6 +385,9 @@ final class ConstellationStore {
             sosRequests.append(received)
             uploadSOS(received)
             notify(title: "Cerere pentru personal", body: request.kind.title)
+
+        case let .demoSchedule(anchor):
+            applyDemoSchedule(anchor, timestamp: p.timestamp)
         }
     }
 

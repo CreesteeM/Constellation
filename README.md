@@ -14,7 +14,7 @@
 
 ## Despre proiect
 
-Constellation explorează un strat offline pentru aplicația NIBIRU: prietenii își partajează pozițiile și mesaje scurte de la telefon la telefon prin Bluetooth Low Energy (BLE). Când dispozitivele compatibile sunt aproape, Nearby Interaction poate oferi orientare pentru ultimii metri. Un dashboard local ilustrează cum ar putea personalul să primească cereri de ajutor.
+Constellation este un prototip iOS autonom care explorează un strat offline pentru NIBIRU: prietenii își partajează pozițiile, mesaje și punctul de întâlnire de la telefon la telefon prin Bluetooth Low Energy (BLE). Când dispozitivele compatibile sunt aproape, Nearby Interaction poate oferi orientare pentru ultimii metri. Dashboard-ul local afișează un heatmap simulat și poate primi cereri SOS prin gateway-ul de demo.
 
 Proiectul a fost realizat pentru provocarea **Live & Festivals** din HACKSTAGE. Este un prototip de demonstrație, nu un serviciu de localizare sau de urgență.
 
@@ -25,7 +25,7 @@ Proiectul a fost realizat pentru provocarea **Live & Festivals** din HACKSTAGE. 
 - **Trimite mesaje rapide** care pot fi retransmise prin dispozitivele din apropiere.
 - **Caută un prieten** cu orientare Nearby Interaction pe dispozitivele compatibile; aplicația oferă și o alternativă bazată pe proximitate BLE.
 - **Urmărește următorul set** și prietenul apropiat prin Live Activity.
-- **Cere ajutorul personalului** prin mesh; un gateway local opțional poate transmite cererea către dashboard.
+- **Trimite o cerere SOS** prin mesh; cu gateway-ul local configurat, cererea ajunge și în dashboard, unde personalul o poate marca preluată.
 - **Încearcă modul demo** cu poziții fictive și explorează dashboard-ul cu date marcate ca simulate.
 
 <a id="galerie"></a>
@@ -52,14 +52,14 @@ GPS → ultima poziție cunoscută → BLE mesh → harta grupului
 BLE RSSI → proximitate                         Nearby Interaction → căutare de aproape
 ```
 
-Pozițiile sunt afișate cu momentul ultimei actualizări; o poziție mai veche poate să nu mai reflecte locul actual al persoanei. Funcțiile de bază sunt concepute pentru utilizare fără internet, însă SOS-ul confirmat de personal cere gateway-ul local și conectivitatea aferentă.
+Pozițiile sunt afișate cu momentul ultimei actualizări; o poziție mai veche poate să nu mai reflecte locul actual al persoanei. Schimbul între telefoane și funcțiile de bază sunt concepute pentru utilizare fără internet. Gateway-ul SOS cere ca telefonul și calculatorul să poată comunica în aceeași rețea locală. Heatmap-ul rămâne simulat.
 
 ## Pornire
 
 ### Aplicația iOS
 
-- macOS și Xcode compatibile cu proiectul
-- iOS 26 sau mai nou
+- macOS și Xcode cu suport pentru iOS 26
+- iPhone cu iOS 26 sau mai nou
 - Două iPhone-uri pentru a demonstra schimbul BLE; funcția Nearby Interaction depinde de compatibilitatea dispozitivului
 
 Generează proiectul și deschide-l în Xcode:
@@ -69,28 +69,36 @@ xcodegen generate
 open Constellation.xcodeproj
 ```
 
-Alege schema **Constellation**, selectează un iPhone sau simulator și pornește aplicația. Pentru testarea BLE și Nearby Interaction, folosește dispozitive fizice. Activează Bluetooth; pentru locația GPS, acordă permisiunea cerută de iOS.
+Alege schema **Constellation**, selectează un iPhone sau simulator și pornește aplicația. Creează o constelație pe un telefon și alătură al doilea telefon scanând codul QR. Pentru BLE și Nearby Interaction folosește dispozitive fizice; activează Bluetooth și acordă permisiunea de localizare când ți se cere. Funcția Nearby Interaction este disponibilă doar pe dispozitive compatibile.
 
-### Dashboard și gateway local
+### Dashboard
 
-Dashboard-ul poate fi deschis direct în browser:
+Deschis direct în browser, dashboard-ul folosește date de aglomerație și cereri SOS fictive:
 
 ```sh
 open dashboard/index.html
 ```
 
-Pentru fluxul live SOS, pornește gateway-ul Python și configurează în aplicație adresa lui locală. În rețele care izolează dispozitivele, telefonul și calculatorul trebuie să poată comunica între ele.
+### Gateway local pentru SOS
+
+Ai nevoie de Python 3. Pornește serverul din rădăcina proiectului:
+
+```sh
+python3 dashboard/gateway.py
+```
+
+Terminalul afișează adresa dashboard-ului cu token-ul sesiunii și adresa gateway-ului pentru telefon. Deschide prima adresă în browser, apoi introdu adresa gateway-ului în formularul SOS din aplicație. Telefonul și calculatorul trebuie să poată comunica în aceeași rețea locală. Gateway-ul ține cererile în memorie și le șterge după 24 de ore sau când serverul se oprește.
 
 ## Tehnologii
 
-SwiftUI și Swift 6, cu framework-uri Apple: CoreBluetooth, CoreLocation, NearbyInteraction, ActivityKit, CryptoKit, VisionKit și UserNotifications. Dashboard-ul este HTML/CSS/JavaScript, cu MapLibre GL JS; gateway-ul folosește Python.
+SwiftUI și Swift 6, cu framework-uri Apple: CoreBluetooth, CoreLocation, NearbyInteraction, ActivityKit, CryptoKit, VisionKit și UserNotifications. Dashboard-ul este HTML/CSS/JavaScript și desenează harta și heatmap-ul pe Canvas 2D; gateway-ul folosește biblioteca standard Python.
 
 ## Limitări
 
 - BLE în fundal pe iOS este best-effort; demonstrația mesh-ului e destinată în primul rând aplicației deschise.
 - Orientarea UWB depinde de modelul iPhone-ului, permisiuni, distanță și condițiile din jur.
 - GPS-ul poate fi imprecis sau indisponibil în interior.
-- Dashboard-ul este un prototip. Heatmap-ul și cererile simulate nu reprezintă participanți reali; fluxul live SOS funcționează doar cu gateway configurat.
+- Dashboard-ul este un prototip. Heatmap-ul și cererile simulate nu reprezintă participanți reali; cererile SOS live sunt trimise către gateway-ul local de demo și nu reprezintă un serviciu de urgență.
 - Nu folosi aplicația pentru urgențe reale. În caz de pericol imediat, contactează serviciile de urgență.
 
 ## Date și materiale

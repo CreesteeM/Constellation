@@ -688,6 +688,7 @@ Ora de start din 12 dec **nu e publicată**. Planul presupune **T0 = 12 dec, 10:
 | **Model de business?** | Licență de modul pentru NIBIRU și alte festivaluri. Puncte de întâlnire sponsorizate („ne vedem la standul X”), footfall agregat la activări (doar opt-in). Rame sponsorizate pe recap. Beacon-urile clasice cereau hardware, noi nu **[V]**[^bonnaroo][^adexchanger]. |
 | **Ce e real și ce e simulat în demo?** | BLE, UWB, Live Activity și recap-ul sunt reale. Coordonatele de pe harta din Costinești sunt fictive (suntem în București, indoor), iar heatmap-ul e simulat și etichetat ca atare. |
 | **Integrarea cu aplicația lor?** | Modul nativ iOS cu API mic (start, grup, hartă). Aplicația lor cere iOS 15.1+ **[V]**[^itunes], deci funcțiile noi sunt condiționate de versiune (NI de pe iOS 14+, Live Activity de pe 16.1+ **[N]**). Stack-ul lor e necunoscut. |
+| **Avem nevoie de backend?** | Nu pentru funcțiile de bază: constelația, pozițiile și mesajele merg offline, telefon-la-telefon. Dashboard-ul de demo poate folosi date simulate; pentru un pilot cu NIBIRU, backend-ul devine stratul de integrare pentru SOS către dispecerat și agregarea datelor, definit împreună cu echipa lor și API-urile existente. |
 
 ### 10.4 Limitări pe care le spunem singuri
 - Background-ul BLE pe iOS e best-effort **[V]**[^cb-bg].
