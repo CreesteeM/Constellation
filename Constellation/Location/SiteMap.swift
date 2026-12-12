@@ -110,6 +110,6 @@ nonisolated enum SiteMap {
         "Un shot", "Mai multe shoturi", "Concert KISS FM",
         "Luăm apă", "Luăm ceva de mâncare", "Pauză 10 minute",
         "Ne vedem la scenă", "Dansăm la concert",
-        "Ne retragem într-un loc mai liniștit", "Plecăm spre ieșire"
+        "Mergem într-un loc liniștit", "Plecăm spre ieșire"
     ]
 }

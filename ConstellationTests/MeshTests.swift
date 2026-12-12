@@ -151,6 +151,20 @@ struct MeshTests {
 }
 
 struct SiteMapTests {
+    /// Labels travel as 32-byte strings: a longer one would reach friends cut off.
+    @Test func meetingLabelsReachFriendsWhole() throws {
+        let crypto = GroupCrypto(keyData: .random(32))
+        let ui = MeetingSuggestionCategory.all.flatMap(\.labels)
+        #expect(Set(ui) == Set(SiteMap.meetingLabels))
+        for label in SiteMap.meetingLabels {
+            let point = MeetingPoint(lat: 43.95, lon: 28.63, label: label, setBy: UUID(),
+                                     timestamp: Date(timeIntervalSince1970: 1_800_000_000), at: nil)
+            let packet = try #require(Packet(try crypto.packet(.meet(point), sender: .random(8)).encoded))
+            guard case let .meet(back) = try #require(crypto.open(packet)) else { Issue.record("wrong type"); return }
+            #expect(back.label == label)
+        }
+    }
+
     @Test func pinchZoomKeepsTheFocalPointUnderTheFingers() {
         let view = CGSize(width: 393, height: 852)
         let anchor = CGPoint(x: 118, y: 364)

@@ -125,6 +125,10 @@ final class ConstellationStore {
         finder.stop()
         group = nil; members = [:]; messages = []; meetingPoint = nil; rsvps = [:]; pendingProposal = nil; recap = RecapStats()
         crypto = nil; gossip = Gossip(); latestLocPacket = [:]; ephToMember = [:]
+        // Nothing of the old group may leak into the next one (badge, SOS status, demo clock, fictive position).
+        unread = 0; delivered = [:]; sosRequests = []; incomingFinder = nil
+        lastTokenPacket = nil; latestTokenTS = [:]; lastPublish = nil
+        demoMode = false; demoAnchor = nil; myFix = gpsFix
         save(); saveGossip()
     }
 
@@ -192,7 +196,8 @@ final class ConstellationStore {
         demoAnchor = demoMode ? .now : nil
         demoSyncTimestamp = UInt32(clamping: Int(Date.now.timeIntervalSince1970))
         if demoMode, myFix.map(SiteMap.contains) != true { setDemoPosition(SiteMap.demoStart.latitude, SiteMap.demoStart.longitude) }
-        if !demoMode, let gpsFix { myFix = gpsFix }
+        // Leaving demo drops the fictive position even without a GPS fix, so it is never sent as real.
+        if !demoMode { myFix = gpsFix }
         if !demoMode, simulatedFriends { toggleSimulatedFriends() }
         _ = originate(.demoSchedule(anchor: demoAnchor))
         save()
@@ -208,7 +213,7 @@ final class ConstellationStore {
             myFix = Fix(lat: SiteMap.demoStart.latitude, lon: SiteMap.demoStart.longitude,
                         accuracy: 5, timestamp: .now, battery: LocationService.battery)
             publishLocation(force: true)
-        } else if !demoMode, let gpsFix {
+        } else if !demoMode {
             myFix = gpsFix
         }
         if !demoMode, simulatedFriends { toggleSimulatedFriends() }
@@ -281,6 +286,8 @@ final class ConstellationStore {
     private func startServices() {
         guard let group else { return }
         crypto = GroupCrypto(keyData: group.key)
+        // Every launch, not only onboarding: otherwise banners stay silent while the app is open.
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
         rotateEphemeral()
         if let data = try? Data(contentsOf: Self.gossipURL) { gossip.restore(data) }
 

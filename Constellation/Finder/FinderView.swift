@@ -243,7 +243,7 @@ struct FinderView: View {
                                 .foregroundStyle(Nibiru.textMuted)
                                 .multilineTextAlignment(.center)
                         }
-                        Button("Gata, l-am găsit") { dismiss() }
+                        Button("Gata, ne-am găsit") { dismiss() }
                             .buttonStyle(.nibiruPink)
                             .frame(maxWidth: .infinity)
                     }
@@ -342,7 +342,7 @@ struct FinderView: View {
         case .denied: "Permite Interacțiunea în apropiere din Setări ca să vezi săgeata."
         case .waiting: "Așteptăm telefonul prietenului… trebuie să aibă aplicația deschisă."
         case .suspended: "Revino în aplicație ca să continui."
-        case .lost: "L-ai pierdut din rază — revino la cald/rece."
+        case .lost: "Ați ieșit din raza UWB — revino la cald/rece."
         case .idle: ""
         case .ranging: hasDirection ? "Urmează săgeata." : "Apropie-te la câțiva metri, ține camera din spate spre coleg și rotește-te încet pentru a fixa direcția."
         }

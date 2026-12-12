@@ -51,6 +51,9 @@ struct OnboardingView: View {
                     joining = true
                 }
                 .buttonStyle(.nibiruGlass)
+                // Friends see your name on your star: joining needs one too.
+                .disabled(trimmed.isEmpty)
+                .opacity(trimmed.isEmpty ? 0.5 : 1)
                 .accessibilityIdentifier("onboarding.joinWithQR")
                 .sensoryFeedback(.selection, trigger: joining)
             }

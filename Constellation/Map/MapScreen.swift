@@ -427,8 +427,7 @@ struct MapScreen: View {
             VStack(spacing: 8) {
                 toolButton("location.fill", label: "Recentrează harta") { withAnimation(.spring(response: 0.48, dampingFraction: 0.78)) { startFrame() } }
                 toolButton("mappin.and.ellipse", label: "Pune punct de întâlnire") {
-                    pinSitePoint = MapTransform(view: viewSize, zoom: zoom, offset: offset)
-                        .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2))
+                    pinSitePoint = pinDefaultSite
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { placingPin = true }
                 }
                 toolButton("person.2.fill", label: "Prieteni și locații") { showFriends = true }
@@ -510,6 +509,14 @@ struct MapScreen: View {
         .glassEffect(.regular, in: .rect(cornerRadius: Nibiru.Radius.lg))
         .padding(.horizontal, Nibiru.Space.l)
         .padding(.bottom, 4)
+    }
+
+    private var pinPanelHeight: CGFloat { min(viewSize.height * 0.54, 500) }
+
+    /// The middle of the map still visible above the pin panel, so the first pin is never hidden under it.
+    private var pinDefaultSite: CGPoint {
+        MapTransform(view: viewSize, zoom: zoom, offset: offset)
+            .site(CGPoint(x: viewSize.width / 2, y: (viewSize.height - pinPanelHeight) * 0.55))
     }
 
     private var pinBar: some View {
@@ -614,8 +621,7 @@ struct MapScreen: View {
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { placingPin = false }
                 }.buttonStyle(.nibiruGlass)
                 Button("Propune") {
-                    let c = SiteMap.coordinate(pinSitePoint ?? MapTransform(view: viewSize, zoom: zoom, offset: offset)
-                        .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)))
+                    let c = SiteMap.coordinate(pinSitePoint ?? pinDefaultSite)
                     store.setMeetingPoint(lat: c.latitude, lon: c.longitude, label: pinLabel,
                                           at: pinInMinutes == 0 ? nil : .now.addingTimeInterval(Double(pinInMinutes) * 60))
                     pinSitePoint = nil
@@ -626,13 +632,13 @@ struct MapScreen: View {
         }
         .padding(Nibiru.Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: min(viewSize.height * 0.54, 500))
+        .frame(height: pinPanelHeight)
         .glassEffect(.regular, in: .rect(cornerRadius: Nibiru.Radius.lg))
         .padding(.horizontal, Nibiru.Space.l)
     }
 }
 
-private struct MeetingSuggestionCategory: Identifiable {
+struct MeetingSuggestionCategory: Identifiable {
     let title: String
     let symbol: String
     let labels: [String]
@@ -644,7 +650,7 @@ private struct MeetingSuggestionCategory: Identifiable {
         ]),
         MeetingSuggestionCategory(title: "Pauză și gustări", symbol: "cup.and.saucer.fill", labels: [
             "Un shot", "Mai multe shoturi", "Luăm apă", "Luăm ceva de mâncare",
-            "Pauză 10 minute", "Ne retragem într-un loc mai liniștit"
+            "Pauză 10 minute", "Mergem într-un loc liniștit"
         ]),
         MeetingSuggestionCategory(title: "Muzică", symbol: "music.mic", labels: [
             "Concert KISS FM", "Ne vedem la scenă", "Dansăm la concert"
@@ -664,7 +670,7 @@ private struct MeetingSuggestionCategory: Identifiable {
         case "Luăm apă": "drop.fill"
         case "Luăm ceva de mâncare": "fork.knife"
         case "Pauză 10 minute": "pause.fill"
-        case "Ne retragem într-un loc mai liniștit": "moon.stars.fill"
+        case "Mergem într-un loc liniștit": "moon.stars.fill"
         case "Concert KISS FM": "music.mic"
         case "Ne vedem la scenă": "sparkles"
         case "Dansăm la concert": "figure.dance"
