@@ -14,7 +14,8 @@ enum SiteTerrain {
         ctx.fill(bounds, with: .color(Color(hex: 0x1D3A27)))
         ctx.fill(SiteTerrainData.pathPath, with: .color(Color(hex: 0x4E483F)))
         ctx.fill(SiteTerrainData.greenPath, with: .color(Color(hex: 0x1D3A27)), style: layeredFill)
-        ctx.fill(SiteTerrainData.beachPath, with: .color(Color(hex: 0x3A3226)))
+        // OSM beach, so it meets the OSM shoreline drawn below instead of the illustration's offset one.
+        fill(SiteContextData.sand, color: Color(hex: 0x3A3226), in: &ctx)
         ctx.fill(SiteTerrainData.asphaltPath, with: .color(Color(hex: 0x22262E)), style: layeredFill)
         ctx.fill(SiteTerrainData.markingsPath, with: .color(Color(hex: 0x4A505C)), style: layeredFill)
         ctx.fill(SiteTerrainData.treeBasePath, with: .color(Color(hex: 0x2A5A38)), style: layeredFill)
@@ -23,15 +24,19 @@ enum SiteTerrain {
         ctx.fill(SiteTerrainData.violetPath, with: .color(Color(hex: 0x7B3FA0).opacity(0.7)), style: layeredFill)
         ctx.fill(SiteTerrainData.pinkPath, with: .color(Color(hex: 0xFF7AC8).opacity(0.55)), style: layeredFill)
         ctx.fill(SiteTerrainData.waterPath, with: .color(Color(hex: 0x102B3B)), style: layeredFill)
-        ctx.fill(SiteTerrainData.seaEdgePath, with: .color(Color(hex: 0x102B3B)))
+        // Use the same OSM shoreline over both the site illustration and its surroundings.
+        // This hides the illustration's separately traced sea edge, which otherwise creates
+        // a visible seam where the two maps disagree by a few pixels.
+        drawCoastalWater(in: &ctx)
         ctx.stroke(SiteTerrainData.treeHighlightPath, with: .color(Color(hex: 0x5C986A).opacity(0.75)), lineWidth: 1.0)
         if k >= 0.25 {
-            ctx.stroke(SiteTerrainData.wavePath, with: .color(Color(hex: 0x78BDD0).opacity(0.35)), lineWidth: 2.2)
             ctx.stroke(SiteTerrainData.railGuidePath, with: .color(Color(hex: 0xA8A9A3)), lineWidth: 2.0)
             ctx.stroke(SiteTerrainData.pathPath, with: .color(Color(hex: 0xD6C7AB).opacity(0.35)), lineWidth: 1 / max(k, 0.001))
         }
         drawPlanets(in: &ctx)
         drawEdgeBlend(in: &ctx)
+        // The green edge fade must not tint the sea: repaint it so the water reads as one surface past the map edge.
+        drawCoastalWater(in: &ctx)
         drawLabels(in: &ctx, inverseScale: 1 / max(k, 0.001))
         _ = size
     }
@@ -42,16 +47,6 @@ enum SiteTerrain {
         let backdrop = Path(CGRect(x: -12_000, y: -12_000, width: 28_000, height: 28_000))
         // Continue the same green ground used by the illustrated festival map beyond its bounds.
         ctx.fill(backdrop, with: .color(Color(hex: 0x1D3A27)))
-
-        // Continue the real shoreline out to sea, using OpenStreetMap coastline geometry.
-        for coastline in SiteContextData.coast where coastline.count > 1 {
-            var sea = Path()
-            sea.addLines(coastline)
-            sea.addLine(to: CGPoint(x: 8_000, y: coastline.last!.y))
-            sea.addLine(to: CGPoint(x: 8_000, y: coastline[0].y))
-            sea.closeSubpath()
-            ctx.fill(sea, with: .color(Color(hex: 0x102B3B)))
-        }
 
         fill(SiteContextData.green, color: Color(hex: 0x2A5A38).opacity(0.72), in: &ctx)
         fill(SiteContextData.sand, color: Color(hex: 0x3A3226), in: &ctx)
@@ -65,10 +60,6 @@ enum SiteTerrain {
         ctx.fill(buildings, with: .color(Color(hex: 0x2B2233).opacity(0.9)), style: FillStyle(eoFill: true))
         ctx.stroke(buildings, with: .color(Color(hex: 0x4A3A54).opacity(0.66)), lineWidth: 3)
 
-        let coast = path(SiteContextData.coast)
-        ctx.stroke(coast, with: .color(Color(hex: 0x102B3B)), style: StrokeStyle(lineWidth: 24, lineCap: .round))
-        ctx.stroke(coast, with: .color(Color(hex: 0x78BDD0).opacity(0.35)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-
         let rail = path(SiteContextData.rail)
         ctx.stroke(rail, with: .color(Color(hex: 0x22262E)), style: StrokeStyle(lineWidth: 18, lineCap: .round))
         ctx.stroke(rail, with: .color(Color(hex: 0xA8A9A3).opacity(0.72)), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [24, 16]))
@@ -80,6 +71,22 @@ enum SiteTerrain {
         ctx.stroke(localRoads, with: .color(Color(hex: 0x22262E)), style: StrokeStyle(lineWidth: 19, lineCap: .round, lineJoin: .round))
         ctx.stroke(localRoads, with: .color(Color(hex: 0x4A505C).opacity(0.9)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
         ctx.stroke(path(SiteContextData.paths), with: .color(Color(hex: 0xD6C7AB).opacity(0.35)), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [22, 14]))
+    }
+
+    /// Extends one continuous sea fill from the OSM coastline across the festival map and
+    /// the surrounding map. Keeping this above the site illustration removes the hard seam.
+    private static func drawCoastalWater(in ctx: inout GraphicsContext) {
+        for coastline in SiteContextData.coast where coastline.count > 1 {
+            var sea = Path()
+            sea.addLines(coastline)
+            sea.addLine(to: CGPoint(x: 8_000, y: coastline.last!.y))
+            sea.addLine(to: CGPoint(x: 8_000, y: coastline[0].y))
+            sea.closeSubpath()
+            ctx.fill(sea, with: .color(Color(hex: 0x102B3B)))
+        }
+        let coast = path(SiteContextData.coast)
+        ctx.stroke(coast, with: .color(Color(hex: 0x102B3B)), style: StrokeStyle(lineWidth: 24, lineCap: .round))
+        ctx.stroke(coast, with: .color(Color(hex: 0x78BDD0).opacity(0.35)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
     }
 
     private static func fill(_ features: [[CGPoint]], color: Color, in ctx: inout GraphicsContext) {
@@ -103,7 +110,6 @@ enum SiteTerrain {
     /// the hard rectangular edge of the source map on a full-screen phone layout.
     private static func drawEdgeBlend(in ctx: inout GraphicsContext) {
         let edge = Color(hex: 0x1D3A27)
-        let sea = Color(hex: 0x102B3B)
         let fade: CGFloat = 320
         let width: CGFloat = 3840
         let height: CGFloat = 2016
@@ -117,7 +123,7 @@ enum SiteTerrain {
                  with: .linearGradient(Gradient(colors: [edge, edge.opacity(0)]),
                                        startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: fade, y: 0)))
         ctx.fill(Path(CGRect(x: width - fade, y: 0, width: fade, height: height)),
-                 with: .linearGradient(Gradient(colors: [sea.opacity(0), sea]),
+                 with: .linearGradient(Gradient(colors: [edge.opacity(0), edge]),
                                        startPoint: CGPoint(x: width - fade, y: 0), endPoint: CGPoint(x: width, y: 0)))
     }
 
@@ -130,7 +136,7 @@ enum SiteTerrain {
             ("COSTINEȘTI", 2260, 1970, false),
             ("STR. HENRI COANDĂ", 3190, 1936, false),
             ("STR. EMIL COSTINESCU", 3415, 1440, true),
-            ("MAREA NEAGRĂ", 3768, 1510, true),
+            ("MAREA NEAGRĂ", 4220, 1150, true),
             ("CALEA FERATĂ COSTINEȘTI – CONSTANȚA", 1392, 1340, true),
             ("GARA COSTINEȘTI", 1250, 1982, false),
             ("DN 39", 77, 1040, true)

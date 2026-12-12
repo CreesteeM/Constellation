@@ -19,13 +19,20 @@ final class SimulatedFriends {
         var target: CGPoint?            // walking to me or to the meeting point
     }
 
-    static let ids: Set<UUID> = [mihaiId, ioanaId]
+    static let ids: Set<UUID> = [mihaiId, ioanaId, raduId, biancaId]
     private static let mihaiId = UUID(uuidString: "5EED0000-0000-4000-8000-00000000A001")!
     private static let ioanaId = UUID(uuidString: "5EED0000-0000-4000-8000-00000000A002")!
+    private static let raduId = UUID(uuidString: "5EED0000-0000-4000-8000-00000000A003")!
+    private static let biancaId = UUID(uuidString: "5EED0000-0000-4000-8000-00000000A004")!
 
     // Demo knobs.
     static let walkSpeed = 6.0          // m/s on the map, fast enough to see during a pitch
     static let approachSpeed = 1.2      // m/s in final approach
+    static let approachStartMeters = 25.0 // about 20 s to reunion at approachSpeed
+    static let broadcastInterval = 75  // seconds between varied demo messages
+    private static let broadcasts: [(id: UUID, preset: Preset)] = [
+        (mihaiId, .atStage), (raduId, .needWater), (biancaId, .imOK),
+    ]
     static var metersPerPoint: Double { SiteMap.metersPerPixel }
 
     private let crypto: GroupCrypto
@@ -48,9 +55,14 @@ final class SimulatedFriends {
             Self.mihaiId: Friend(id: Self.mihaiId, name: "Mihai", color: 1, at: poi("Nibiru Arena"),
                                  route: [poi("Nibiru Arena"), poi("Muzeul Planetelor"), poi("Roata panoramică"),
                                          poi("Berăria Nibiru by Ursus"), poi("Parc de distracții"), poi("Nibiru Central Stage"),
-                                         poi("Nibiru Space Theatre"), poi("The Fool Stand-up Comedy"), poi("Hype Play")]),
+                                         poi("Nibiru Space Theatre"), poi("The Fool Stand-up Comedy"), poi("Hype Play")],
+                                 hops: 1),   // arrives through one stranger's phone: the map shows the relay spark
             Self.ioanaId: Friend(id: Self.ioanaId, name: "Ioana", color: 2, at: poi("Berăria Nibiru by Ursus"),
                                  route: [], hops: 2, frozenFixAge: 12 * 60),
+            Self.raduId: Friend(id: Self.raduId, name: "Radu", color: 3, at: poi("Acces rapid N"),
+                                route: [poi("Parc de distracții"), poi("Berăria Nibiru by Ursus"), poi("Acces rapid N")]),
+            Self.biancaId: Friend(id: Self.biancaId, name: "Bianca", color: 5, at: poi("Hype Play"),
+                                  route: [poi("Nibiru Space Theatre"), poi("Eclipse Music Spot"), poi("Hype Play")]),
         ]
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.step() }
@@ -109,9 +121,17 @@ final class SimulatedFriends {
 
     /// "Găsește-l" on a simulated friend: they walk towards me; the UWB arrow is simulated.
     func approach(_ id: UUID) {
+        guard var f = friends[id] else { return }
         approaching = id
         finder.startSimulated(id)
-        if let f = friends[id], let me = myPoint() {
+        if let me = myPoint() {
+            let dx = f.at.x - me.x, dy = f.at.y - me.y
+            let bearing = hypot(dx, dy) > 0 ? atan2(dx, -dy) : .pi / 4 - SiteMap.upBearingDeg * .pi / 180
+            let radius = Self.approachStartMeters / Self.metersPerPoint
+            f.at = CGPoint(x: me.x + sin(bearing) * radius, y: me.y - cos(bearing) * radius)
+            f.target = me
+            friends[id] = f
+            sendLocation(f)
             feedFinder(f, me: me, meters: distance(f.at, me))
         }
     }
@@ -124,8 +144,8 @@ final class SimulatedFriends {
         tick += 1
         let me = myPoint()
         for id in friends.keys {
-            guard var f = friends[id], f.frozenFixAge == nil else { continue }
             let isApproaching = id == approaching
+            guard var f = friends[id], f.frozenFixAge == nil || isApproaching else { continue }
             if isApproaching, let me {
                 f.target = me
             }
@@ -151,8 +171,11 @@ final class SimulatedFriends {
             if isApproaching { feedFinder(f, me: me, meters: meters) }
             if tick % (isApproaching ? 2 : 5) == 0 { sendLocation(f) }
         }
-        if tick % 60 == 0, let f = friends[Self.mihaiId] {
-            send(.msg(ChatMessage(id: UUID(), from: f.id, to: nil, preset: .atStage, timestamp: Self.now())), from: f)
+        if tick % Self.broadcastInterval == 0 {
+            let broadcast = Self.broadcasts[(tick / Self.broadcastInterval - 1) % Self.broadcasts.count]
+            if let f = friends[broadcast.id] {
+                send(.msg(ChatMessage(id: UUID(), from: f.id, to: nil, preset: broadcast.preset, timestamp: Self.now())), from: f)
+            }
         }
         if tick % 30 == 0, let f = friends[Self.ioanaId] { sendLocation(f) }
     }
@@ -176,8 +199,10 @@ final class SimulatedFriends {
 
     private func sendLocation(_ f: Friend) {
         let c = SiteMap.coordinate(f.at)
+        // Ioana stays stale except while explicitly demonstrating a reunion with her.
+        let fixAge = f.id == approaching ? 0 : (f.frozenFixAge ?? 0)
         let fix = Fix(lat: c.latitude, lon: c.longitude, accuracy: 6,
-                      timestamp: .now.addingTimeInterval(-(f.frozenFixAge ?? 0)), battery: f.frozenFixAge == nil ? 0.64 : 0.11)
+                      timestamp: .now.addingTimeInterval(-fixAge), battery: f.frozenFixAge == nil ? 0.64 : 0.11)
         send(.loc(memberId: f.id, name: f.name, color: f.color, fix: fix), from: f)
     }
 

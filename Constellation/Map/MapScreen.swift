@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Main screen (SPEC F2/§7.4): NIBIRU site schematic, constellation stars + stretching lines,
-/// glass controls on top. Demo mode (triple-tap on the group pill): tap the map to move yourself.
+/// glass controls on top. Demo mode (triple-tap on the group pill): drag your own star to move yourself.
 struct MapScreen: View {
     @Environment(ConstellationStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,6 +19,8 @@ struct MapScreen: View {
     @State private var showInvite = false
     @State private var showRecap = false
     @State private var showAbout = false
+    @State private var confirmLeave = false
+    @State private var demoDrag: CGPoint?            // site point while dragging my star in demo mode
     @State private var placingPin = false
     @State private var pinSitePoint: CGPoint?
     @State private var showFriends = false
@@ -28,6 +30,8 @@ struct MapScreen: View {
     @State private var viewSize: CGSize = .zero
     @State private var chrome: [String: CGRect] = [:]   // glass overlays POI labels must not slide under
     @State private var buttonPulse: [String: Int] = [:]
+    /// When each friend's latest position landed here, and through how many phones: drives the spark on its line.
+    @State private var arrivals: [UUID: (at: Date, hops: Int)] = [:]
 
     var body: some View {
         ZStack {
@@ -70,8 +74,21 @@ struct MapScreen: View {
         }
         .animation(.spring(response: 0.42, dampingFraction: 0.82), value: store.pendingProposal)
         .fullScreenCover(item: $finding) { id in FinderView(memberId: id) }
+        .confirmationDialog("Ieși din constelație?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Ieși din constelație", role: .destructive) { store.leaveGroup() }
+            Button("Rămân", role: .cancel) {}
+        } message: {
+            Text("Ca să revii, va trebui să scanezi din nou codul QR al grupului.")
+        }
         .onAppear { store.syncLiveActivity(force: true) }
         .onChange(of: store.demoMode) { withAnimation(.snappy) { recenter() } }
+        .onChange(of: store.simulatedFriends) { withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) { recenter() } }
+        .onChange(of: fixStamps) { old, new in
+            for (id, ts) in new where old[id] != nil && old[id] != ts {
+                guard Date.now.timeIntervalSince(arrivals[id]?.at ?? .distantPast) > Self.sparkGap else { continue }
+                arrivals[id] = (.now, store.members[id]?.hops ?? 0)
+            }
+        }
     }
 
     /// Full-screen map; Canvas and star views share one coordinate space.
@@ -79,7 +96,7 @@ struct MapScreen: View {
         let t = MapTransform(view: size, zoom: zoom, offset: offset)
         return ZStack {
             Color(hex: 0x18231E) // fallback; SiteTerrain paints the illustrated surroundings over it
-            siteArtwork(t, avoid: Array(chrome.values))
+            siteArtwork(t, avoid: Array(chrome.values) + starRects(t))
             TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
                 Canvas { ctx, _ in
                     drawConstellation(in: &ctx, t: t, time: tl.date.timeIntervalSinceReferenceDate)
@@ -97,9 +114,18 @@ struct MapScreen: View {
                 }
             }
             if let f = store.myFix, SiteMap.contains(f), let me = store.me {
+                // Demo: drag your own star to move. A plain tap on the map never moves you (stray taps on stage).
                 StarBadge(initial: me.name, colorIndex: me.colorIndex, isMe: true)
-                    .allowsHitTesting(false)
-                    .position(t.screen(SiteMap.point(f)))
+                    .contentShape(.circle.inset(by: -14))
+                    .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("map"))
+                        .onChanged { demoDrag = t.site($0.location) }
+                        .onEnded { v in
+                            let c = SiteMap.coordinate(t.site(v.location))
+                            demoDrag = nil
+                            store.setDemoPosition(c.latitude, c.longitude)
+                        })
+                    .allowsHitTesting(store.demoMode)
+                    .position(t.screen(demoDrag ?? SiteMap.point(f)))
             }
             if placingPin {
                 Image(systemName: "plus").font(.system(size: 28, weight: .light)).foregroundStyle(Nibiru.pink)
@@ -107,15 +133,10 @@ struct MapScreen: View {
                     .allowsHitTesting(false)
             }
         }
+        .coordinateSpace(.named("map"))
         .contentShape(.rect)
         .onTapGesture(count: 1, coordinateSpace: .local) { loc in
-            if placingPin {
-                pinSitePoint = t.site(loc)
-                return
-            }
-            guard store.demoMode else { return }
-            let c = SiteMap.coordinate(t.site(loc))
-            store.setDemoPosition(c.latitude, c.longitude)
+            if placingPin { pinSitePoint = t.site(loc) }
         }
         .gesture(SimultaneousGesture(
             DragGesture(minimumDistance: 4)
@@ -136,7 +157,7 @@ struct MapScreen: View {
                         pinchStartZoom = zoom
                         pinchAnchorSitePoint = MapTransform(view: size, zoom: zoom, offset: offset).site(anchor)
                     }
-                    let nextZoom = min(5, max(0.2, pinchStartZoom * value.magnification))
+                    let nextZoom = min(Self.maxZoom, max(Self.minZoom, pinchStartZoom * value.magnification))
                     zoom = nextZoom
                     if let anchorSite = pinchAnchorSitePoint {
                         offset = MapTransform.offset(keeping: anchorSite, at: pinchStartLocation,
@@ -201,10 +222,23 @@ struct MapScreen: View {
             .onTapGesture { selected = m.id }
     }
 
+    private var fixStamps: [UUID: Date] {
+        store.sortedMembers.reduce(into: [:]) { d, m in if let f = m.fix { d[m.id] = f.timestamp } }
+    }
+
+    // Calibration knobs for the arrival spark.
+    static let sparkDuration: TimeInterval = 1.1
+    static let sparkLabelDuration: TimeInterval = 2.4
+    static let sparkGap: TimeInterval = 3          // at most one spark per friend in this window
+
     private func drawConstellation(in ctx: inout GraphicsContext, t: MapTransform, time: Double) {
-        var nodes: [(p: CGPoint, fix: Fix)] = []
-        if let f = store.myFix, SiteMap.contains(f) { nodes.append((t.screen(SiteMap.point(f)), f)) }
-        for m in store.sortedMembers { if let f = m.fix { nodes.append((t.screen(SiteMap.point(f)), f)) } }
+        var nodes: [(p: CGPoint, fix: Fix, color: Color)] = []
+        if let f = store.myFix, SiteMap.contains(f) {
+            nodes.append((t.screen(SiteMap.point(f)), f, Nibiru.star(store.me?.colorIndex ?? 0)))
+        }
+        for m in store.sortedMembers {
+            if let f = m.fix { nodes.append((t.screen(SiteMap.point(f)), f, Nibiru.star(m.colorIndex))) }
+        }
 
         for (a, b) in Self.minimumSpanningTree(nodes.map(\.p)) {
             let na = nodes[a], nb = nodes[b]
@@ -213,17 +247,58 @@ struct MapScreen: View {
             let stretched = meters > ConstellationStore.stretchedLineMeters
             let k = min(1, meters / 300)
             var path = Path(); path.move(to: na.p); path.addLine(to: nb.p)
-            var opacity = 0.95 - 0.6 * k
+            var opacity = 1 - 0.4 * k                     // floor 0.6: long lines must stay visible on a projector
             if stretched { opacity *= 0.75 + 0.25 * sin(time * 2) }
-            let style = StrokeStyle(lineWidth: 3 - 2 * k, lineCap: .round,
+            let style = StrokeStyle(lineWidth: 3.5 - 1.5 * k, lineCap: .round,
                                     dash: stretched || stale ? [6, 7] : [],
                                     dashPhase: stretched ? -time * 14 : 0)
+            let shading = GraphicsContext.Shading.linearGradient(Gradient(colors: [na.color, nb.color]),
+                                                                 startPoint: na.p, endPoint: nb.p)
+            // Glow: a wide translucent stroke under the line (no blur filter, cheap at 20 fps).
+            var glow = style
+            glow.lineWidth = style.lineWidth * 4
+            ctx.opacity = opacity * 0.3
+            ctx.stroke(path, with: shading, style: glow)
             ctx.opacity = opacity
-            ctx.stroke(path, with: .linearGradient(Gradient(colors: [Nibiru.pink, .white]),
-                                                   startPoint: na.p, endPoint: nb.p), style: style)
+            ctx.stroke(path, with: shading, style: style)
             ctx.opacity = 1
-            let mid = CGPoint(x: (na.p.x + nb.p.x) / 2, y: (na.p.y + nb.p.y) / 2)
-            ctx.draw(Text(Self.meters(meters)).font(Nibiru.number(11, weight: .medium)).foregroundStyle(Nibiru.textMuted), at: mid)
+            // Star labels already carry the distance; only a stretched line gets its length, to keep the map quiet.
+            if stretched {
+                let mid = CGPoint(x: (na.p.x + nb.p.x) / 2, y: (na.p.y + nb.p.y) / 2)
+                ctx.draw(Text(Self.meters(meters)).font(Nibiru.number(11, weight: .medium)).foregroundStyle(Nibiru.textMuted), at: mid)
+            }
+        }
+        if !reduceMotion { drawArrivalSparks(in: &ctx, t: t) }
+    }
+
+    /// A fresh position travels from the friend's star to mine: one spark per hop, and "prin N telefoane"
+    /// when it came through relays. Straight line on purpose: relays are strangers, not the stars in between.
+    private func drawArrivalSparks(in ctx: inout GraphicsContext, t: MapTransform) {
+        guard let mine = store.myFix, SiteMap.contains(mine) else { return }
+        let end = t.screen(SiteMap.point(mine))
+        for (id, a) in arrivals {
+            let age = Date.now.timeIntervalSince(a.at)
+            guard age < Self.sparkLabelDuration, let m = store.members[id], let f = m.fix else { continue }
+            let start = t.screen(SiteMap.point(f))
+            func at(_ u: Double) -> CGPoint {
+                CGPoint(x: start.x + (end.x - start.x) * u, y: start.y + (end.y - start.y) * u)
+            }
+            let u = age / Self.sparkDuration
+            for k in 0 ... a.hops {
+                let v = u - Double(k) * 0.14
+                guard v > 0, v < 1 else { continue }
+                let p = at(v)
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 9, y: p.y - 9, width: 18, height: 18)),
+                         with: .color(Nibiru.star(m.colorIndex).opacity(0.35)))
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3.5, y: p.y - 3.5, width: 7, height: 7)), with: .color(.white))
+            }
+            guard a.hops > 0 else { continue }
+            let fade = min(1, (Self.sparkLabelDuration - age) / 0.5)
+            ctx.opacity = fade
+            let label = "prin \(a.hops) \(a.hops == 1 ? "telefon" : "telefoane")"
+            ctx.draw(Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Nibiru.pink),
+                     at: CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 - 14))
+            ctx.opacity = 1
         }
     }
 
@@ -251,26 +326,51 @@ struct MapScreen: View {
         m < 1000 ? "\(Int(m.rounded())) m" : String(format: "%.1f km", m / 1000)
     }
 
-    /// Centers on me; with no fix on site, frames the central festival area left of the toolbar.
+    // Calibration knobs for the map camera.
+    static let maxZoom: CGFloat = 2.5               // past this the illustration turns into blobs
+    static let minZoom: CGFloat = 0.2
+    static let minFrameMeters = 220.0               // recenter never zooms in tighter than this span
+
+    /// Frames me and every friend on the map (at least `minFrameMeters` wide); with no fix on site, the festival grounds.
     private func recenter() {
         guard viewSize != .zero else { return }
-        let usable = viewSize.width - (48 + Nibiru.Space.l + Nibiru.Space.s)   // minus the toolbar strip
-        var center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
-        let target: CGPoint
-        if let f = store.myFix, SiteMap.contains(f) {
-            target = SiteMap.point(f)
-        } else {
-            let festivalFocus = CGRect(x: 1100, y: 120, width: 2500, height: 2350)
-            target = CGPoint(x: festivalFocus.midX, y: festivalFocus.midY)
-            let fitK = min((usable - 2 * Nibiru.Space.xxl) / festivalFocus.width,
-                           (viewSize.height - 320) / festivalFocus.height)
-            zoom = fitK / MapTransform(view: viewSize, zoom: 1, offset: .zero).k
-            baseZoom = zoom
-            center.x = usable / 2
-        }
-        let p = MapTransform(view: viewSize, zoom: zoom, offset: .zero).screen(target)
-        offset = CGSize(width: center.x - p.x, height: center.y - p.y)
+        var pts = store.sortedMembers.compactMap { m in m.fix.flatMap { SiteMap.contains($0) ? SiteMap.point($0) : nil } }
+        if let f = store.myFix, SiteMap.contains(f) { pts.append(SiteMap.point(f)) }
+        guard let first = pts.first else { return frame(SiteMap.siteRect, padding: CGSize(width: Nibiru.Space.l, height: Nibiru.Space.l)) }
+        var box = pts.reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+        let span = Self.minFrameMeters * SiteMap.pxPerMeter
+        box = box.insetBy(dx: -max(0, span - box.width) / 2, dy: -max(0, span - box.height) / 2)
+        frame(box)
+    }
+
+    /// Fits a site rect into the part of the screen the glass chrome leaves free.
+    /// Default padding leaves room for the name pills under the stars.
+    private func frame(_ rect: CGRect, padding: CGSize = CGSize(width: 84, height: 56)) {
+        let top = chrome["top"]?.maxY ?? 120
+        let bottom = chrome["bottom"]?.minY ?? viewSize.height - 180
+        let right = chrome["tools"]?.minX ?? viewSize.width - 72
+        let free = CGRect(x: 0, y: top, width: right, height: bottom - top)
+            .insetBy(dx: padding.width, dy: padding.height)
+        let fitK = min(free.width / max(rect.width, 1), free.height / max(rect.height, 1))
+        zoom = min(Self.maxZoom, max(Self.minZoom, fitK / MapTransform(view: viewSize, zoom: 1, offset: .zero).k))
+        baseZoom = zoom
+        let p = MapTransform(view: viewSize, zoom: zoom, offset: .zero).screen(CGPoint(x: rect.midX, y: rect.midY))
+        offset = CGSize(width: free.midX - p.x, height: free.midY - p.y)
         baseOffset = offset
+    }
+
+    /// Screen areas of the stars and their name pills: POI labels are skipped there.
+    private func starRects(_ t: MapTransform) -> [CGRect] {
+        var pts = store.sortedMembers.compactMap { m in m.fix.map { t.screen(SiteMap.point($0)) } }
+        if let f = store.myFix, SiteMap.contains(f) { pts.append(t.screen(demoDrag ?? SiteMap.point(f))) }
+        return pts.map { CGRect(x: $0.x - 75, y: $0.y - 26, width: 150, height: 76) }
+    }
+
+    private var starCountText: String {
+        func stars(_ n: Int) -> String { "\(n) \(n == 1 ? "stea" : "stele")" }
+        let total = store.sortedMembers.count
+        if store.inRangeCount > 0 { return "• \(stars(store.inRangeCount)) în rază" }
+        return total > 0 ? "• \(stars(total)) pe hartă" : "• nicio stea încă"
     }
 
     // MARK: - Chrome
@@ -280,7 +380,7 @@ struct MapScreen: View {
             HStack(spacing: Nibiru.Space.s) {
                 Image(systemName: "sparkles").foregroundStyle(Nibiru.pink)
                 Text(store.group?.name ?? "").font(.system(size: 15, weight: .bold)).lineLimit(1)
-                Text("• \(store.inRangeCount) \(store.inRangeCount == 1 ? "stea" : "stele") în rază")
+                Text(starCountText)
                     .font(.system(size: 13)).foregroundStyle(Nibiru.textMuted)
                 if store.demoMode {
                     Text("DEMO").font(.system(size: 10, weight: .heavy)).foregroundStyle(.black)
@@ -317,8 +417,8 @@ struct MapScreen: View {
                         .site(CGPoint(x: viewSize.width / 2, y: viewSize.height / 2))
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { placingPin = true }
                 }
-                toolButton("person.2.fill", label: "Prieteni și locații", badge: store.sortedMembers.count) { showFriends = true }
-                toolButton("message.fill", label: "Mesaje", badge: store.unread) { messageTo = nil; showMessages = true }
+                toolButton("person.2.fill", label: "Prieteni și locații") { showFriends = true }
+                toolButton("message.fill", label: "Mesaje") { messageTo = nil; showMessages = true }
                 toolButton("qrcode", label: "Invită prieteni") { showInvite = true }
                 Menu {
                     Button("Recap-ul serii", systemImage: "sparkles") { showRecap = true }
@@ -326,7 +426,7 @@ struct MapScreen: View {
                     Button(store.simulatedFriends ? "Oprește prietenii simulați" : "Prieteni simulați",
                            systemImage: "person.2.wave.2") { store.toggleSimulatedFriends() }
                     Button("Despre aplicație", systemImage: "info.circle") { showAbout = true }
-                    Button("Ieși din constelație", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { store.leaveGroup() }
+                    Button("Ieși din constelație", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLeave = true }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
                 }
@@ -334,10 +434,26 @@ struct MapScreen: View {
                 .glassEffect(.regular.interactive(), in: .circle)
             }
         }
+        // Badges live outside the glass container: inside it the glass is composited over them.
+        .overlay(alignment: .top) {
+            VStack(spacing: 8) {
+                ForEach(Array([0, 0, store.sortedMembers.count, store.unread, 0, 0].enumerated()), id: \.offset) { _, n in
+                    Color.clear.frame(width: 48, height: 48).overlay(alignment: .topTrailing) {
+                        if n > 0 {
+                            Text("\(n)").font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                                .frame(minWidth: 18, minHeight: 18)
+                                .background(Nibiru.pink, in: .capsule)
+                                .offset(x: 4, y: -4)
+                        }
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+        }
         .padding(.trailing, Nibiru.Space.l)
     }
 
-    private func toolButton(_ symbol: String, label: String, badge: Int = 0, action: @escaping () -> Void) -> some View {
+    private func toolButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button {
             buttonPulse[symbol, default: 0] += 1
             withAnimation(.snappy(duration: 0.24), action)
@@ -349,12 +465,6 @@ struct MapScreen: View {
         .accessibilityLabel(label)
         .glassEffect(.regular.interactive(), in: .circle)
         .sensoryFeedback(.selection, trigger: buttonPulse[symbol, default: 0])
-        .overlay(alignment: .topTrailing) {
-            if badge > 0 {
-                Text("\(badge)").font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
-                    .padding(4).background(Nibiru.pink, in: .circle)
-            }
-        }
     }
 
     private var bottomBar: some View {

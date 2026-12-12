@@ -17,8 +17,9 @@ struct RecapSheet: View {
                     .accessibilityLabel("Închide recap-ul")
             }
             RecapCard(snapshot: .init(store))
+                .frame(width: 360, height: 640)
+                .scaleEffect(0.8)
                 .frame(width: 360 * 0.8, height: 640 * 0.8)
-                .scaleEffect(1)
                 .clipShape(.rect(cornerRadius: Nibiru.Radius.base))
             if let image {
                 ShareLink(item: image, preview: SharePreview("Constelația mea • NIBIRU", image: image)) {
@@ -63,16 +64,17 @@ struct RecapCard: View {
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 14) {
                 NibiruCaption(text: "Constelația ta • NIBIRU")
-                Text(snapshot.date.formatted(.dateTime.day().month(.wide)).uppercased())
+                Text(snapshot.date.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "ro_RO"))).uppercased())
                     .font(.system(size: 26, weight: .heavy)).tracking(-0.5)
-                constellation.frame(height: 270)
+                constellation.frame(maxHeight: .infinity)
                 Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 10) {
-                    GridRow { stat("\(snapshot.stars)", "stele"); stat("\(snapshot.reunions)", "regăsiri") }
-                    GridRow { stat("\(snapshot.messages)", "mesaje offline"); stat(MapScreen.meters(snapshot.longest), "cea mai lungă linie") }
+                    GridRow { stat("\(snapshot.stars)", snapshot.stars == 1 ? "stea" : "stele"); stat("\(snapshot.reunions)", snapshot.reunions == 1 ? "regăsire" : "regăsiri") }
+                    GridRow { stat("\(snapshot.messages)", snapshot.messages == 1 ? "mesaj offline" : "mesaje offline"); stat(MapScreen.meters(snapshot.longest), "cea mai lungă linie") }
                 }
-                Spacer(minLength: 0)
+                .fixedSize(horizontal: false, vertical: true)
                 Text("la NIBIRU nu-ți pierzi niciodată constelația")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("Constellation").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.4))
             }
             .padding(24)
@@ -82,11 +84,19 @@ struct RecapCard: View {
 
     private var constellation: some View {
         Canvas { ctx, size in
+            // Fixed positions keep the preview and exported image identical.
+            for index in 0..<40 {
+                let x = CGFloat((index * 73 + 19) % 997) / 997 * size.width
+                let y = CGFloat((index * 137 + 53) % 991) / 991 * size.height
+                let diameter = CGFloat(index % 3 + 2) / 2
+                ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: diameter, height: diameter)),
+                         with: .color(.white.opacity(0.18)))
+            }
             let pts = snapshot.points.map(\.0)
             guard !pts.isEmpty else { return }
             let xs = pts.map(\.x), ys = pts.map(\.y)
-            let box = CGRect(x: xs.min()!, y: ys.min()!, width: max(40, xs.max()! - xs.min()!), height: max(40, ys.max()! - ys.min()!))
-            let s = min((size.width - 60) / box.width, (size.height - 60) / box.height)
+            let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            let s = max(0, min((size.width - 60) / max(40, box.width), (size.height - 60) / max(40, box.height)))
             func map(_ p: CGPoint) -> CGPoint {
                 CGPoint(x: size.width / 2 + (p.x - box.midX) * s, y: size.height / 2 + (p.y - box.midY) * s)
             }
