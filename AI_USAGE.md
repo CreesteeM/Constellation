@@ -9,6 +9,7 @@
 ## Module generate sau asistate de AI
 | Modul / folder | Generat / asistat | Agent | Note |
 |---|---|---|---|
+| `ConstellationWidget/`, `Constellation/LiveActivity/`, `ConstellationTests/ActivityAttributesTests.swift` | asistat | Codex GPT-6 | Afișarea prietenului apropiat, a distanței și a punctului de întâlnire în Live Activity, test pentru frecvența actualizărilor |
 | `Constellation/Core/ConstellationStore.swift`, `ConstellationTests/DemoTests.swift` | asistat | Codex GPT-6 | Poziții distincte și cronometru comun în demo, separarea prietenilor simulați de grupul real, resetarea între repetiții și teste cu două instanțe ale aplicației |
 | `SPEC.md` | scris înainte de eveniment (fără cod), cercetare asistată de AI | — | Permis de Art. 5.2 |
 | `AGENTS.md`, `CLAUDE.md` | asistat | Claude Code | |

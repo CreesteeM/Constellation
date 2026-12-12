@@ -13,29 +13,39 @@ final class LiveActivityController {
 
     func sync(group: String, state: ConstellationActivityAttributes.ContentState, staleDate: Date?, force: Bool) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        generation += 1
-        let currentGeneration = generation
         let content = ActivityContent(state: state, staleDate: staleDate)
         if activity == nil {
             activity = Activity<ConstellationActivityAttributes>.activities.first
         }
-        guard let activity, activity.activityState == .active else {
+        guard let activity, activity.activityState == .active || activity.activityState == .stale else {
             let attrs = ConstellationActivityAttributes(groupName: group, festivalName: "NIBIRU", festivalTintHex: "FFA0D1")
             self.activity = try? Activity.request(attributes: attrs, content: content, pushType: nil)
             lastState = state; lastPush = .now
             return
         }
-        let setChanged = lastState?.nextSetStart != state.nextSetStart
-        guard state != lastState, force || setChanged || Date.now.timeIntervalSince(lastPush) > 10 else { return }
+        guard Self.shouldUpdate(from: lastState, to: state, elapsed: Date.now.timeIntervalSince(lastPush),
+                                force: force) else { return }
+        // A throttled refresh must not cancel an update that is already queued.
+        generation += 1
+        let currentGeneration = generation
         lastState = state; lastPush = .now
         let id = activity.id
         let previous = operation
         operation = Task {
             await previous?.value
             guard self.generation == currentGeneration,
-                  let activity = Self.find(id), activity.activityState == .active else { return }
+                  let activity = Self.find(id), activity.activityState == .active || activity.activityState == .stale else { return }
             await activity.update(content)
         }
+    }
+
+    static func shouldUpdate(from previous: ConstellationActivityAttributes.ContentState?,
+                             to state: ConstellationActivityAttributes.ContentState,
+                             elapsed: TimeInterval, force: Bool) -> Bool {
+        guard let previous else { return true }
+        guard previous != state else { return false }
+        return force || elapsed >= 10 || previous.nextSetStart != state.nextSetStart
+            || previous.nearestFriendName != state.nearestFriendName
     }
 
     func end() {
