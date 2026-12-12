@@ -68,8 +68,9 @@ struct JoinSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pasted = ""
     @State private var error: String?
-    @State private var cameraExplained = false
     @State private var cameraUnavailable = false
+    @State private var cameraPromptPending = false
+    @State private var cameraArrowPhase = false
 
     // `isAvailable` is false until camera access is granted, so gating on it prevents
     // the first-time scanner presentation that triggers Apple's permission prompt.
@@ -86,37 +87,54 @@ struct JoinSheet: View {
                     .accessibilityLabel("Închide scanarea")
             }.padding(.top, Nibiru.Space.xl)
             if scannerSupported {
-                if cameraExplained {
+                ZStack {
                     QRScanner(onCode: { code in
                         if let info = GroupInfo(joinURL: code) { onJoin(info) } else { error = "Codul ăsta nu e o constelație." }
                     }, onUnavailable: {
                         cameraUnavailable = true
+                        cameraPromptPending = false
                         error = "Accesul la cameră nu este disponibil. Activează-l în Configurări sau lipește codul primit."
                     })
                     .clipShape(.rect(cornerRadius: Nibiru.Radius.base))
-                    .frame(maxHeight: 380)
+                    if cameraPromptPending && !cameraUnavailable {
+                        GeometryReader { proxy in
+                            VStack(spacing: 6) {
+                                Image(systemName: "arrow.up")
+                                    .font(.system(size: 30, weight: .heavy))
+                                    .foregroundStyle(Nibiru.pink)
+                                    .offset(y: cameraArrowPhase ? -7 : 2)
+                                Text("Alege butonul de permitere")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12).padding(.vertical, 8)
+                                    .background(.black.opacity(0.86), in: .capsule)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .position(x: proxy.size.width * 0.74, y: proxy.size.height * 0.74)
+                            .allowsHitTesting(false)
+                        }
+                    }
+                }
+                .frame(height: 380)
+                .task {
+                    cameraPromptPending = !DataScannerViewController.isAvailable
+                    while !DataScannerViewController.isAvailable && !cameraUnavailable {
+                        try? await Task.sleep(for: .milliseconds(250))
+                    }
+                    cameraPromptPending = false
+                }
+                .onChange(of: cameraPromptPending) {
+                    guard cameraPromptPending else { return }
+                    withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
+                        cameraArrowPhase = true
+                    }
+                }
+                .overlay(alignment: .bottom) {
                     if cameraUnavailable {
                         Text("Lipește codul primit mai jos pentru a continua.")
                             .font(.footnote).foregroundStyle(Nibiru.textMuted)
+                            .padding(.bottom, 8)
                     }
-                } else {
-                    NibiruCard {
-                        VStack(spacing: Nibiru.Space.m) {
-                            Image(systemName: "camera.viewfinder")
-                                .font(.system(size: 34)).foregroundStyle(Nibiru.pink)
-                            Text("Scanează codul prietenului tău")
-                                .font(.system(size: 19, weight: .semibold)).foregroundStyle(Nibiru.text)
-                            Text("Constellation folosește camera doar ca să citească QR-ul de invitație. Apasă „Permite” în fereastra Apple care urmează.")
-                                .font(.system(size: 15)).foregroundStyle(Nibiru.textMuted)
-                                .multilineTextAlignment(.center)
-                            Button("Deschide camera", systemImage: "arrow.right") {
-                                withAnimation(.snappy) { cameraExplained = true }
-                            }
-                            .buttonStyle(.nibiruPink)
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, Nibiru.Space.l)
-                    }
-                    .frame(maxHeight: 380)
                 }
             } else {
                 NibiruCard {

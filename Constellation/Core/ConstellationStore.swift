@@ -1,4 +1,5 @@
 import Foundation
+import CoreBluetooth
 import UserNotifications
 
 /// The single source of truth every screen reads (SPEC §6.2). All writes go through here;
@@ -22,6 +23,7 @@ final class ConstellationStore {
     private(set) var neighborCount = 0
     private(set) var demoMode = false
     private(set) var permissionGuidePending = false
+    private(set) var bluetoothPermissionResolved = false
     private(set) var demoAnchor: Date?
     private(set) var simulatedFriends = false
     private(set) var recap = RecapStats()
@@ -277,7 +279,14 @@ final class ConstellationStore {
         mesh.onLinkUp = { [weak self] link in self?.syncLink(link) }
         mesh.onRSSI = { [weak self] eph, rssi in self?.updateRSSI(eph: eph, rssi: rssi) }
         mesh.onPeersChanged = { [weak self] n in self?.neighborCount = n }
-        mesh.start()
+        mesh.onBluetoothState = { [weak self] state in
+            self?.bluetoothPermissionResolved = state != .unknown && state != .resetting
+        }
+        if !permissionGuidePending {
+            mesh.start()
+            location.onFix = { [weak self] fix in self?.gotGPS(fix) }
+            location.start()
+        }
 
         // Location and notification prompts are requested by the onboarding guide, one at a time.
 
@@ -296,6 +305,11 @@ final class ConstellationStore {
     func requestLocationForOnboarding() {
         location.onFix = { [weak self] fix in self?.gotGPS(fix) }
         location.start()
+    }
+
+    func requestBluetoothForOnboarding() {
+        bluetoothPermissionResolved = false
+        mesh.start()
     }
 
     func finishPermissionGuide() {
