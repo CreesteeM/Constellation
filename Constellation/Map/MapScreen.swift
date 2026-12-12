@@ -6,8 +6,8 @@ struct MapScreen: View {
     @Environment(ConstellationStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var zoom: CGFloat = 0.8
-    @State private var baseZoom: CGFloat = 0.8
+    @State private var zoom: CGFloat = 1
+    @State private var baseZoom: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var baseOffset: CGSize = .zero
     @State private var selected: UUID?
@@ -40,6 +40,7 @@ struct MapScreen: View {
         .sheet(isPresented: $showRecap) { RecapSheet() }
         .fullScreenCover(item: $finding) { id in FinderView(memberId: id) }
         .onAppear { store.syncLiveActivity(force: true) }
+        .onChange(of: store.demoMode) { withAnimation(.snappy) { recenter() } }
     }
 
     /// Full-screen map; Canvas and star views share one coordinate space.
@@ -47,9 +48,18 @@ struct MapScreen: View {
         let t = MapTransform(view: size, zoom: zoom, offset: offset)
         return ZStack {
             Nibiru.bg
+            if let img = SiteMap.image {
+                // Official map, dimmed on black so stars and lines stay the content (SPEC §7.4).
+                Image(uiImage: img).resizable()
+                    .frame(width: SiteMap.size.width * t.k, height: SiteMap.size.height * t.k)
+                    .position(t.screen(CGPoint(x: SiteMap.size.width / 2, y: SiteMap.size.height / 2)))
+                    .saturation(0.85)
+                    .colorMultiply(Color(hex: 0x6A5C7C))   // night tint: pastel map → dusk, stars pop
+                    .allowsHitTesting(false)
+            }
             TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { tl in
                 Canvas { ctx, _ in
-                    SiteMapDrawing.draw(in: &ctx, t: t)
+                    drawPlaceLabels(in: &ctx, t: t)
                     drawConstellation(in: &ctx, t: t, time: tl.date.timeIntervalSinceReferenceDate)
                 }
             }
@@ -84,7 +94,7 @@ struct MapScreen: View {
                                              height: baseOffset.height + $0.translation.height) }
                 .onEnded { _ in baseOffset = offset },
             MagnifyGesture()
-                .onChanged { zoom = min(4, max(0.6, baseZoom * $0.magnification)) }
+                .onChanged { zoom = min(5, max(0.5, baseZoom * $0.magnification)) }
                 .onEnded { _ in baseZoom = zoom }))
         .onAppear { viewSize = size; recenter() }
         .onChange(of: size) { viewSize = size }
@@ -160,12 +170,24 @@ struct MapScreen: View {
         m < 1000 ? "\(Int(m.rounded())) m" : String(format: "%.1f km", m / 1000)
     }
 
-    private func recenter() {
-        guard let f = store.myFix, SiteMap.contains(f), viewSize != .zero else {
-            offset = .zero; baseOffset = .zero; return
+    /// Stage names on top of the official map's letter markers.
+    private func drawPlaceLabels(in ctx: inout GraphicsContext, t: MapTransform) {
+        for poi in SiteMap.pois where poi.kind == .stage {
+            let c = t.screen(poi.at)
+            let label = ctx.resolve(Text(poi.name.uppercased()).font(.system(size: 10, weight: .heavy)).tracking(0.4).foregroundStyle(.black))
+            let sz = label.measure(in: CGSize(width: 300, height: 30))
+            let r = CGRect(x: c.x - sz.width / 2 - 7, y: c.y + 14, width: sz.width + 14, height: sz.height + 6)
+            ctx.fill(Path(roundedRect: r, cornerRadius: r.height / 2), with: .color(Nibiru.pink))
+            ctx.draw(label, at: CGPoint(x: r.midX, y: r.midY))
         }
+    }
+
+    private func recenter() {
+        guard viewSize != .zero else { return }
+        let target = store.myFix.flatMap { SiteMap.contains($0) ? SiteMap.point($0) : nil }
+            ?? CGPoint(x: SiteMap.siteRect.midX, y: SiteMap.siteRect.midY)
         let t = MapTransform(view: viewSize, zoom: zoom, offset: .zero)
-        let p = t.screen(SiteMap.point(f))
+        let p = t.screen(target)
         offset = CGSize(width: viewSize.width / 2 - p.x, height: viewSize.height / 2 - p.y)
         baseOffset = offset
     }

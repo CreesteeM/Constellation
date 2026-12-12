@@ -1,7 +1,9 @@
 import Foundation
 
-/// Fictive programme (SPEC §9: fictive artists only). In demo mode the night is
-/// shifted so the next set starts 3 minutes after demo activation.
+/// A NIBIRU night built from nibiru.net (researched 12 dec 2026): Galaxia Festival on Nibiru Arena
+/// (2026 lineup + 2027 headliners Becky G, Lucenzo), Promenada's NIBIRU Center Stage (22:00–23:00) and
+/// Berăria Nibiru (22:00–00:00). Times on Arena are illustrative; the 2027 programme isn't published yet.
+/// Demo mode shifts the night so the next set starts 3 minutes after activation.
 nonisolated struct ScheduleItem: Identifiable, Hashable, Sendable {
     let id: Int
     let festival: String
@@ -12,31 +14,45 @@ nonisolated struct ScheduleItem: Identifiable, Hashable, Sendable {
 }
 
 nonisolated enum Schedule {
-    static let artists = ["NOVA RIVA", "ORBITAL 7", "LUNA SUD", "KASIOPEEA", "ZENIT BLOOM", "MAREA NOAPTE",
-                          "ECHO DUNE", "AURORA VEST", "PULSAR KID", "STELLA VOID", "COMETA", "ASTRA LINE"]
-    static let stages = ["Arena", "Promenada", "Berăria", "Scena Plajă"]
-    static let festivals = ["Galaxia", "Nebula X", "Stardust"]
+    /// (start hour offset from 18:00, minutes, artist, stage, festival)
+    static let night: [(h: Double, mins: Double, artist: String, stage: String, festival: String)] = [
+        (0.0, 60, "Antonia", "Nibiru Arena", "Galaxia"),
+        (1.0, 60, "Lucenzo", "Nibiru Arena", "Galaxia"),
+        (2.0, 60, "GORDO", "Nibiru Arena", "Galaxia"),
+        (3.0, 60, "Inna", "Nibiru Arena", "Galaxia"),
+        (4.0, 60, "Irina Rimes", "Center Stage", "Promenada Nibiru"),
+        (4.0, 120, "BDLP", "Berăria Nibiru", "Berăria Nibiru"),
+        (4.5, 75, "Becky G", "Nibiru Arena", "Galaxia"),
+        (6.0, 75, "DJ Snake", "Nibiru Arena", "Galaxia"),
+        (7.5, 60, "Timmy Trumpet", "Nibiru Arena", "Galaxia"),
+        (8.5, 60, "Salvatore Ganacci", "Nibiru Arena", "Galaxia"),
+    ]
 
-    static func night(now: Date = .now, demoAnchor: Date? = nil) -> [ScheduleItem] {
-        let first: Date
-        let step: TimeInterval
+    /// Demo order: headliners first so the pitch countdown lands on a big name.
+    static let demoOrder = ["Becky G", "Irina Rimes", "DJ Snake", "BDLP", "Inna", "Timmy Trumpet"]
+
+    static func items(now: Date = .now, demoAnchor: Date? = nil) -> [ScheduleItem] {
         if let demoAnchor {
-            first = demoAnchor.addingTimeInterval(180); step = 15 * 60
-        } else {
-            let cal = Calendar.current
-            var day = cal.startOfDay(for: now)
-            if cal.component(.hour, from: now) < 8 { day = cal.date(byAdding: .day, value: -1, to: day)! }
-            first = day.addingTimeInterval(19 * 3600); step = 3600
+            return demoOrder.enumerated().compactMap { i, name in
+                guard let s = night.first(where: { $0.artist == name }) else { return nil }
+                let start = demoAnchor.addingTimeInterval(180 + Double(i) * 15 * 60)
+                return ScheduleItem(id: i, festival: s.festival, artist: s.artist, stage: s.stage,
+                                    start: start, end: start.addingTimeInterval(12 * 60))
+            }
         }
-        return artists.enumerated().map { i, artist in
-            let start = first.addingTimeInterval(Double(i) * step)
-            return ScheduleItem(id: i, festival: festivals[i % festivals.count], artist: artist,
-                                stage: stages[i % stages.count], start: start, end: start.addingTimeInterval(step * 0.85))
+        let cal = Calendar.current
+        var day = cal.startOfDay(for: now)
+        if cal.component(.hour, from: now) < 8 { day = cal.date(byAdding: .day, value: -1, to: day)! }
+        let first = day.addingTimeInterval(18 * 3600)
+        return night.enumerated().map { i, s in
+            let start = first.addingTimeInterval(s.h * 3600)
+            return ScheduleItem(id: i, festival: s.festival, artist: s.artist, stage: s.stage,
+                                start: start, end: start.addingTimeInterval(s.mins * 60))
         }
     }
 
     static func next(now: Date = .now, demoAnchor: Date? = nil) -> ScheduleItem? {
-        night(now: now, demoAnchor: demoAnchor).first { $0.start > now }
-            ?? night(now: now.addingTimeInterval(86400), demoAnchor: nil).first
+        items(now: now, demoAnchor: demoAnchor).first { $0.start > now }
+            ?? items(now: now.addingTimeInterval(86400)).first
     }
 }

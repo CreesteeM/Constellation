@@ -20,8 +20,10 @@
 | Space Grotesk (variable, google/fonts) | SIL OFL 1.1 | `Shared/Fonts/` (+ `SpaceGrotesk-OFL.txt`) |
 
 ## Date
-- Program, artiști, poziții, heatmap, SOS: **fictive**.
-- Harta site-ului NIBIRU: _sursă + permisiune de notat_.
+- **Harta NIBIRU:** harta oficială 2026 de pe nibiru.net/harta (`harta-oficiala-2026-v2.webp`), inclusă ca `Constellation/Resources/nibiru_map.webp`. Material NIBIRU, **permisiunea de folosire trebuie confirmată cu organizatorul** (regula HACKSTAGE privind materialele terților).
+- **Georeferențiere:** din OpenStreetMap (© contribuitorii OpenStreetMap, ODbL): Str. Henri Coandă × Str. Emil Costinescu, calea ferată 800, conturul „Nibiru” (events_venue); pinul Google Maps „NIBIRU Costinesti” de pe nibiru.net/cum-ajungi.
+- **Program:** artiști și scene reale de pe nibiru.net (calendar 2027, Galaxia Festival 2026/2027, Promenada Center Stage, Berăria Nibiru). Orele de pe Arena sunt ilustrative.
+- Poziții, prieteni simulați (Mihai, Ioana), heatmap, SOS: **fictive**.
 
 ## Conținut generat de AI
 - _de etichetat aici orice imagine / text generat._

@@ -26,7 +26,7 @@ final class SimulatedFriends {
     // Demo knobs.
     static let walkSpeed = 6.0          // m/s on the map, fast enough to see during a pitch
     static let approachSpeed = 1.2      // m/s in final approach
-    static let metersPerPoint = 1.12    // ≈ 1120 m / 1000 pt
+    static var metersPerPoint: Double { SiteMap.metersPerPixel }
 
     private let crypto: GroupCrypto
     private let inject: (Data) -> Void
@@ -43,12 +43,13 @@ final class SimulatedFriends {
          inject: @escaping (Data) -> Void, rssi: @escaping (Data, Double) -> Void, myPoint: @escaping () -> CGPoint?) {
         self.crypto = crypto; self.finder = finder
         self.inject = inject; self.rssi = rssi; self.myPoint = myPoint
-        let stage = { (n: String) in SiteMap.pois.first { $0.name == n }!.at }
+        let poi = SiteMap.poi
         friends = [
-            Self.mihaiId: Friend(id: Self.mihaiId, name: "Mihai", color: 1, at: stage("Arena"),
-                                 route: [stage("Arena"), stage("Roata mare"), stage("Promenada"),
-                                         stage("Scena Plajă"), stage("Bar Sud"), stage("Berăria"), stage("Bar Nord")]),
-            Self.ioanaId: Friend(id: Self.ioanaId, name: "Ioana", color: 2, at: stage("Berăria"),
+            Self.mihaiId: Friend(id: Self.mihaiId, name: "Mihai", color: 1, at: poi("Nibiru Arena"),
+                                 route: [poi("Nibiru Arena"), poi("Muzeul Planetelor"), poi("Roata panoramică"),
+                                         poi("Berăria Nibiru"), poi("Parc de distracții"), poi("Center Stage"),
+                                         poi("Space Theatre"), poi("The Fool"), poi("Hype Play")]),
+            Self.ioanaId: Friend(id: Self.ioanaId, name: "Ioana", color: 2, at: poi("Berăria Nibiru"),
                                  route: [], hops: 2, frozenFixAge: 12 * 60),
         ]
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in

@@ -53,3 +53,15 @@ struct MeshTests {
         #expect(GroupInfo(joinURL: "https://example.com") == nil)
     }
 }
+
+struct SiteMapTests {
+    @Test func projectionRoundTripsAndPlacesNibiru() {
+        // Google Maps pin for "NIBIRU Costinesti" (linked from nibiru.net/cum-ajungi) is on the grounds.
+        let p = SiteMap.point(lat: 43.9618116, lon: 28.645624)
+        #expect(SiteMap.siteRect.insetBy(dx: -100, dy: -100).contains(p))
+        let c = SiteMap.coordinate(p)
+        #expect(abs(c.latitude - 43.9618116) < 1e-7 && abs(c.longitude - 28.645624) < 1e-7)
+        // Railway ≈ 595 m west of Emil Costinescu → ≈ 1945 px.
+        #expect(abs(SiteMap.anchorPx.x - 595 * SiteMap.pxPerMeter - 1440) < 10)
+    }
+}
