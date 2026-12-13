@@ -9,6 +9,7 @@
 ## Module generate sau asistate de AI
 | Modul / folder | Generat / asistat | Agent | Note |
 |---|---|---|---|
+| `README.md`, `docs/demo-constellation.mp4`, `docs/screenshots/` | asistat | Codex GPT-6 | Ghid pentru demo pe unul sau două telefoane, pornire și teste, filmare și capturi din simulatorul iPhone 17 și dashboard-ul offline cu date fictive |
 | `Constellation/Recap/`, `ConstellationTests/RecapTests.swift` | asistat | Codex GPT-6 | Desenarea constelației și reflexia pe card, aceleași date în previzualizare și la distribuire, teste pentru stelele suprapuse după regăsire și exportul la 1080 × 1920 |
 | `Constellation/Messages/` | asistat | Codex GPT-6 | Tranziții pentru mesaje și livrare, replici rapide mai ușor de găsit și ecran de conversație goală |
 | `Constellation/Finder/`, `ConstellationTests/FinderTests.swift` | asistat | Codex GPT-6 | Cadranul de apropiere, traseul scurt al săgeții, animația de regăsire și testul pentru trecerea între unghiuri |
