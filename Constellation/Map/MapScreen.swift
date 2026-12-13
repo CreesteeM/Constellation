@@ -40,6 +40,14 @@ struct MapScreen: View {
     }
 
     var body: some View {
+        if store.sessionStopped {
+            StoppedSessionView()
+        } else {
+            activeMap
+        }
+    }
+
+    private var activeMap: some View {
         ZStack {
             GeometryReader { geo in mapLayer(geo.size) }
                 .ignoresSafeArea()
@@ -496,10 +504,13 @@ struct MapScreen: View {
                     Button(store.simulatedFriends ? "Oprește prietenii simulați" : "Prieteni simulați",
                            systemImage: "person.2.wave.2") { store.toggleSimulatedFriends() }
                     Button("Despre aplicație", systemImage: "info.circle") { showAbout = true }
+                    Divider()
+                    Button("Oprește sesiunea", systemImage: "power") { store.stopSession() }
                     Button("Ieși din constelație", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLeave = true }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
                 }
+                .accessibilityLabel("Mai multe opțiuni")
                 .foregroundStyle(Nibiru.text)
                 .glassEffect(.regular.interactive(), in: .circle)
             }
