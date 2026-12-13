@@ -1,5 +1,6 @@
 import Foundation
 import CoreBluetooth
+import SwiftUI
 import UserNotifications
 
 /// The single source of truth every screen reads (SPEC §6.2). All writes go through here;
@@ -9,6 +10,7 @@ import UserNotifications
 final class ConstellationStore {
     private(set) var me: Me?
     private(set) var group: GroupInfo?
+    private(set) var sessionStopped = false
     private(set) var members: [UUID: Member] = [:]
     private(set) var messages: [ChatMessage] = []
     private(set) var sosRequests: [SOSRequest] = []
@@ -55,6 +57,7 @@ final class ConstellationStore {
     @ObservationIgnored private var lastPublish: (at: Date, fix: Fix)?
     @ObservationIgnored private var gpsFix: Fix?
     @ObservationIgnored private var ticker: Timer?
+    @ObservationIgnored private var terminationObserver: NotificationCenter.ObservationToken?
     @ObservationIgnored private var tick = 0
     @ObservationIgnored private var savedGossip = Data()
     @ObservationIgnored private var sim: SimulatedFriends?
@@ -71,7 +74,12 @@ final class ConstellationStore {
 
     init() {
         load()
-        if group != nil {
+        // A suspended process may be killed without this notification. Manual stop
+        // persists separately, so a background relaunch can't undo that choice.
+        terminationObserver = NotificationCenter.default.addObserver(of: UIApplication.shared, for: .willTerminate) { [weak self] _ in
+            self?.stopServices()
+        }
+        if group != nil && !sessionStopped {
             let defaults = UserDefaults.standard
             if defaults.object(forKey: Self.permissionGuideCompletedKey) == nil {
                 permissionGuidePending = true
@@ -79,6 +87,8 @@ final class ConstellationStore {
                 permissionGuidePending = !defaults.bool(forKey: Self.permissionGuideCompletedKey)
             }
             startServices()
+        } else {
+            liveActivity.end()
         }
     }
 
@@ -142,14 +152,8 @@ final class ConstellationStore {
     }
 
     func leaveGroup() {
-        stopSimulatedFriends()
-        ticker?.invalidate()
-        ticker = nil
-        liveActivity.end()
-        finder.stop()
-        mesh.stop()
-        location.onFix = nil
-        location.stop()
+        stopServices()
+        sessionStopped = false
 
         group = nil; members = [:]; messages = []; meetingPoint = nil; rsvps = [:]; pendingProposal = nil
         groupRecap = RecapStats(); demoRecap = RecapStats()
@@ -180,6 +184,7 @@ final class ConstellationStore {
     }
 
     private func send(_ msg: ChatMessage) {
+        guard !sessionStopped else { return }
         messages.append(msg)
         let soloDemo = simulatedFriends && SimulatedFriends.ids.isSuperset(of: members.keys)
         if msg.involvesSimulation || (soloDemo && msg.to == nil) {
@@ -198,7 +203,7 @@ final class ConstellationStore {
     }
 
     func requestStaffHelp(_ kind: SOSKind, shareLocation: Bool = false) {
-        guard let me else { return }
+        guard !sessionStopped, let me else { return }
         let fix = shareLocation ? myFix : nil
         let request = SOSRequest(id: UUID(), from: me.id, kind: kind,
                                  lat: fix?.lat, lon: fix?.lon, timestamp: .now)
@@ -276,6 +281,7 @@ final class ConstellationStore {
     }
 
     func startFinding(_ member: UUID) {
+        guard !sessionStopped else { return }
         incomingFinder = nil
         if let sim, sim.contains(member) { sim.approach(member) } else { finder.start(with: member) }
     }
@@ -302,6 +308,7 @@ final class ConstellationStore {
 
     /// Demo fallback (SPEC §8.5 level 2): fictive friends over the real packet pipeline.
     func toggleSimulatedFriends() {
+        guard !sessionStopped else { return }
         if simulatedFriends {
             stopSimulatedFriends()
             save()
@@ -353,8 +360,72 @@ final class ConstellationStore {
 
     // MARK: - Services
 
+    func stopSession() {
+        guard group != nil, !sessionStopped else { return }
+        sessionStopped = true
+        stopServices()
+
+        if let me, let crypto {
+            Self.discardPresence(in: &gossip, member: me.id, crypto: crypto)
+        }
+        saveGossip(force: true)
+        if demoMode {
+            members = members.mapValues(groupMember)
+            demoAnchor = nil
+            preDemoFixes = [:]
+            demoRecap = RecapStats()
+        }
+        for id in members.keys {
+            members[id]?.proximity = .outOfRange
+            members[id]?.rssi = nil
+            members[id]?.lastBLESeenAt = nil
+        }
+        incomingFinder = nil
+        myFix = nil
+        gpsFix = nil
+        lastPublish = nil
+        lastTokenPacket = nil
+        latestLocPacket = [:]
+        ephToMember = [:]
+        gossip = Gossip()
+        save()
+    }
+
+    /// Also discard older packets restored from disk. They can have a different
+    /// hourly sender ID and are no longer covered by the current session's IDs.
+    static func discardPresence(in gossip: inout Gossip, member: UUID, crypto: GroupCrypto) {
+        for packet in gossip.held.values where packet.type == .loc || packet.type == .niTok {
+            switch crypto.open(packet) {
+            case .loc(let id, _, _, _) where id == member,
+                 .niTok(let id, _, _) where id == member:
+                gossip.drop(packet.id)
+            default: break
+            }
+        }
+    }
+
+    func resumeSession() {
+        guard group != nil, sessionStopped else { return }
+        sessionStopped = false
+        save()
+        startServices()
+    }
+
+    private func stopServices() {
+        ticker?.invalidate()
+        ticker = nil
+        stopSimulatedFriends()
+        finder.sendToken = nil
+        finder.stop()
+        guard inMemorySend == nil else { return }
+        liveActivity.end()
+        location.onFix = nil
+        location.stop()
+        mesh.stop()
+    }
+
     private func startServices() {
-        guard let group else { return }
+        guard let group, !sessionStopped, inMemorySend == nil else { return }
         crypto = GroupCrypto(keyData: group.key)
         // Every launch, not only onboarding: otherwise banners stay silent while the app is open.
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
@@ -399,11 +470,13 @@ final class ConstellationStore {
     }
 
     func requestLocationForOnboarding() {
+        guard !sessionStopped else { return }
         location.onFix = { [weak self] fix in self?.gotGPS(fix) }
         location.start()
     }
 
     func requestBluetoothForOnboarding() {
+        guard !sessionStopped else { return }
         bluetoothPermissionResolved = false
         mesh.start()
     }
@@ -470,7 +543,7 @@ final class ConstellationStore {
 
     @discardableResult
     private func originate(_ payload: Payload) -> Packet? {
-        guard let crypto, let p = try? crypto.packet(payload, sender: ephemeral.id) else { return nil }
+        guard !sessionStopped, let crypto, let p = try? crypto.packet(payload, sender: ephemeral.id) else { return nil }
         gossip.originate(p)
         if let inMemorySend { inMemorySend(p.encoded) } else { mesh.broadcast(p.encoded) }
         return p
@@ -482,7 +555,7 @@ final class ConstellationStore {
     }
 
     func receive(_ data: Data) {
-        guard let p = Packet(data) else { return }
+        guard !sessionStopped, let p = Packet(data) else { return }
         let priority = p.type == .sos || (crypto?.owns(p) ?? false)
         guard case let .new(relay) = gossip.receive(p, priority: priority) else { return }
         let payload = crypto?.open(p)
@@ -667,7 +740,7 @@ final class ConstellationStore {
     // MARK: - Live Activity
 
     func syncLiveActivity(force: Bool) {
-        guard inMemorySend == nil, let group, let set = nextSet else { return }
+        guard !sessionStopped, inMemorySend == nil, let group, let set = nextSet else { return }
         let n = nearestMember
         let state = ConstellationActivityAttributes.ContentState(
             nextSetArtist: set.artist, nextSetStage: "\(set.stage) • \(set.festival)",
@@ -696,6 +769,7 @@ final class ConstellationStore {
     private struct Saved: Codable {
         var me: Me?
         var group: GroupInfo?
+        var sessionStopped: Bool?   // absent in previous versions
         var members: [Member]
         var messages: [ChatMessage]
         var meetingPoint: MeetingPoint?
@@ -716,7 +790,7 @@ final class ConstellationStore {
     private func save() {
         guard inMemorySend == nil else { return }
         let realMembers = members.values.filter { !SimulatedFriends.ids.contains($0.id) }.map(groupMember)
-        let s = Saved(me: me, group: group, members: realMembers,
+        let s = Saved(me: me, group: group, sessionStopped: sessionStopped, members: realMembers,
                       messages: messages.filter { !$0.involvesSimulation && !localDemoMessages.contains($0.id) },
                       meetingPoint: meetingPoint.flatMap { SimulatedFriends.ids.contains($0.setBy) ? nil : $0 },
                       recap: groupRecap, savedAt: .now)
@@ -752,6 +826,7 @@ final class ConstellationStore {
         // Night data auto-expires after 24 h (SPEC §6.10).
         guard Date.now.timeIntervalSince(s.savedAt) < 86400 else { return }
         group = s.group
+        sessionStopped = group != nil && s.sessionStopped == true
         members = Dictionary(uniqueKeysWithValues: s.members.filter { !SimulatedFriends.ids.contains($0.id) }.map { var m = $0; m.proximity = .outOfRange; m.rssi = nil; return (m.id, m) })
         messages = s.messages.filter { !$0.involvesSimulation }
         meetingPoint = s.meetingPoint.flatMap { SimulatedFriends.ids.contains($0.setBy) ? nil : $0 }
