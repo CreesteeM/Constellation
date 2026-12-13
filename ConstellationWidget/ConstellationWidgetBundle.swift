@@ -9,38 +9,69 @@ struct ConstellationWidgetBundle: WidgetBundle {
     }
 }
 
-// Placeholder UI — agent E replaces it per SPEC §7.4 (Live Activity / Dynamic Island).
 struct ConstellationLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ConstellationActivityAttributes.self) { context in
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("URMĂTORUL SET").font(.caption.bold()).foregroundStyle(Nibiru.pinkText)
-                    Text(context.state.nextSetArtist).bold().foregroundStyle(Nibiru.text)
+            let state = context.state
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("URMĂTORUL SET").font(.caption.bold()).foregroundStyle(Nibiru.pinkText)
+                        Text(state.nextSetArtist).font(.headline)
+                        Text(state.nextSetStage.replacingOccurrences(of: "Nibiru", with: "NIBIRU"))
+                            .font(.caption).foregroundStyle(Nibiru.textMuted)
+                    }
+                    Spacer(minLength: 0)
+                    Text(timerInterval: min(.now, state.nextSetStart)...state.nextSetStart, countsDown: true)
+                        .font(Nibiru.number(30))
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 108)
                 }
-                Spacer()
-                Text(timerInterval: Date.now...max(Date.now, context.state.nextSetStart), countsDown: true)
-                    .font(Nibiru.number(28))
-                    .foregroundStyle(Nibiru.text)
-                    .frame(width: 96)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                if state.nearestFriendName != nil || state.meetingPointLabel != nil {
+                    Divider().overlay(Nibiru.separator)
+                    ActivityDetails(state: state, isStale: context.isStale)
+                }
             }
-            .padding()
-            .activityBackgroundTint(.black.opacity(0.8))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 13)
+            .foregroundStyle(Nibiru.text)
+            .activityBackgroundTint(Nibiru.bg.opacity(0.86))
         } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Text(context.state.nextSetArtist) }
+            let state = context.state
+            let timer = min(Date.now, state.nextSetStart)...state.nextSetStart
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(state.nextSetArtist).font(.headline)
+                        Text(state.nextSetStage.replacingOccurrences(of: "Nibiru", with: "NIBIRU"))
+                            .font(.caption).foregroundStyle(Nibiru.textMuted)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(timerInterval: Date.now...max(Date.now, context.state.nextSetStart), countsDown: true)
-                        .monospacedDigit()
+                    Text(timerInterval: timer, countsDown: true)
+                        .font(Nibiru.number(24)).multilineTextAlignment(.trailing)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    ActivityDetails(state: state, isStale: context.isStale)
                 }
             } compactLeading: {
-                Image(systemName: "star.fill").foregroundStyle(Nibiru.pink)
+                HStack(spacing: 3) {
+                    Image(systemName: "star.fill")
+                        .foregroundStyle(Nibiru.star(state.nearestFriendColorIndex ?? 0))
+                        .accessibilityLabel(state.nearestFriendName ?? "Constellation")
+                    if let meters = state.nearestFriendDistanceMeters, !context.isStale {
+                        Text(ActivityDetails.distance(meters)).font(.caption2.bold())
+                    }
+                }
             } compactTrailing: {
-                Text(timerInterval: Date.now...max(Date.now, context.state.nextSetStart), countsDown: true)
-                    .monospacedDigit()
-                    .frame(width: 44)
+                Text(timerInterval: timer, countsDown: true)
+                    .monospacedDigit().minimumScaleFactor(0.72).frame(width: 48)
             } minimal: {
-                Image(systemName: "star.fill").foregroundStyle(Nibiru.pink)
+                Image(systemName: "star.fill").foregroundStyle(Nibiru.pink).accessibilityLabel("Constellation")
             }
         }
     }

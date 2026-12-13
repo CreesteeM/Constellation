@@ -68,6 +68,46 @@ final class BLEMesh: NSObject {
         }
     }
 
+    /// Stops radio use when the person leaves their constellation.
+    func stop() {
+        isRunning = false
+        rssiTimer?.invalidate()
+        rssiTimer = nil
+
+        let centralManager = central
+        if let centralManager, centralManager.state == .poweredOn {
+            centralManager.stopScan()
+        }
+        for peer in peers.values {
+            peer.peripheral.delegate = nil
+            if let centralManager, centralManager.state == .poweredOn {
+                centralManager.cancelPeripheralConnection(peer.peripheral)
+            }
+        }
+        peers.removeAll()
+        lastAttempt.removeAll()
+        reassembly.removeAll()
+
+        if let peripheralManager, peripheralManager.state == .poweredOn {
+            peripheralManager.stopAdvertising()
+            peripheralManager.removeAllServices()
+        }
+        centralManager?.delegate = nil
+        peripheralManager?.delegate = nil
+        central = nil
+        peripheralManager = nil
+        inbox = nil
+        bluetoothState = .unknown
+
+        onPeersChanged?(0)
+        onBluetoothState?(.unknown)
+        onPacket = nil
+        onLinkUp = nil
+        onRSSI = nil
+        onPeersChanged = nil
+        onBluetoothState = nil
+    }
+
     /// Sends to every ready neighbour. Non-essential data (strangers' relays) is shed on congested links.
     func broadcast(_ data: Data, essential: Bool = true) {
         for id in peers.keys { send(data, to: id, essential: essential) }
@@ -94,13 +134,14 @@ final class BLEMesh: NSObject {
     /// No duplicates: in a crowd, duplicate reports would flood the main thread with hundreds of
     /// callbacks a second. Restarting the scan lets peers we turned away be reported again.
     private func startScanning() {
-        guard central.state == .poweredOn else { return }
+        guard isRunning, let central, central.state == .poweredOn else { return }
         central.stopScan()
         central.scanForPeripherals(withServices: [Self.serviceUUID],
                                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
     }
 
     private func pollRSSI() {
+        guard isRunning else { return }
         ticks += 1
         if ticks % Self.rescanInterval == 0 { startScanning() }
         for p in peers.values where p.peripheral.state == .connected { p.peripheral.readRSSI() }
@@ -133,6 +174,7 @@ final class BLEMesh: NSObject {
 
 extension BLEMesh: @MainActor CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard isRunning else { return }
         bluetoothState = central.state
         onBluetoothState?(central.state)
         guard central.state == .poweredOn else { peers.removeAll(); peersChanged(); return }
@@ -145,6 +187,7 @@ extension BLEMesh: @MainActor CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        guard isRunning else { return }
         for p in dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? [] {
             p.delegate = self
             peers[p.identifier] = Peer(peripheral: p)
@@ -153,6 +196,7 @@ extension BLEMesh: @MainActor CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        guard isRunning else { return }
         let id = peripheral.identifier
         guard peers[id] == nil, RSSI.intValue > Self.minConnectRSSI, RSSI.intValue != 127,
               peers.count < Self.maxPeers,
@@ -172,15 +216,18 @@ extension BLEMesh: @MainActor CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard isRunning else { return }
         peripheral.delegate = self
         peripheral.discoverServices([Self.serviceUUID])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard isRunning else { return }
         peers[peripheral.identifier] = nil
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard isRunning else { return }
         peers[peripheral.identifier] = nil
         peersChanged()
     }
@@ -188,6 +235,7 @@ extension BLEMesh: @MainActor CBCentralManagerDelegate {
 
 extension BLEMesh: @MainActor CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard isRunning else { return }
         guard let s = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else {
             central.cancelPeripheralConnection(peripheral); return
         }
@@ -195,6 +243,7 @@ extension BLEMesh: @MainActor CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard isRunning else { return }
         let id = peripheral.identifier
         for c in service.characteristics ?? [] {
             if c.uuid == Self.inboxUUID { peers[id]?.inbox = c }
@@ -203,6 +252,7 @@ extension BLEMesh: @MainActor CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard isRunning else { return }
         let id = peripheral.identifier
         guard characteristic.uuid == Self.helloUUID, let v = characteristic.value, v.count == 8 else { return }
         let wasReady = peers[id]?.ready ?? false
@@ -214,10 +264,12 @@ extension BLEMesh: @MainActor CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard isRunning else { return }
         if let n = peers[peripheral.identifier]?.inFlight, n > 0 { peers[peripheral.identifier]?.inFlight = n - 1 }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+        guard isRunning else { return }
         let id = peripheral.identifier
         guard error == nil, RSSI.intValue != 127, let hello = peers[id]?.hello else { return }
         let r = RSSI.doubleValue
@@ -234,6 +286,7 @@ extension BLEMesh: @MainActor CBPeripheralDelegate {
 
 extension BLEMesh: @MainActor CBPeripheralManagerDelegate {
     func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+        guard isRunning else { return }
         guard peripheral.state == .poweredOn else { return }
         inbox = CBMutableCharacteristic(type: Self.inboxUUID, properties: [.write, .writeWithoutResponse],
                                         value: nil, permissions: [.writeable])
@@ -249,16 +302,18 @@ extension BLEMesh: @MainActor CBPeripheralManagerDelegate {
     func peripheralManager(_ peripheral: CBPeripheralManager, willRestoreState dict: [String: Any]) {}
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
-        guard error == nil else { return }
+        guard isRunning, error == nil else { return }
         peripheral.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [Self.serviceUUID]])
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+        guard isRunning else { return }
         for r in requests { if let v = r.value { receive(frame: v, from: r.central.identifier) } }
         if let first = requests.first { peripheral.respond(to: first, withResult: .success) }
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
+        guard isRunning else { return }
         guard request.offset <= helloValue.count else { peripheral.respond(to: request, withResult: .invalidOffset); return }
         request.value = helloValue.subdata(in: request.offset ..< helloValue.count)
         peripheral.respond(to: request, withResult: .success)

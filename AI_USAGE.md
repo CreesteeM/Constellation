@@ -9,6 +9,13 @@
 ## Module generate sau asistate de AI
 | Modul / folder | Generat / asistat | Agent | Note |
 |---|---|---|---|
+| `Constellation/Recap/`, `ConstellationTests/RecapTests.swift` | asistat | Codex GPT-6 | Desenarea constelației și reflexia pe card, aceleași date în previzualizare și la distribuire, teste pentru stelele suprapuse după regăsire și exportul la 1080 × 1920 |
+| `Constellation/Messages/` | asistat | Codex GPT-6 | Tranziții pentru mesaje și livrare, replici rapide mai ușor de găsit și ecran de conversație goală |
+| `Constellation/Finder/`, `ConstellationTests/FinderTests.swift` | asistat | Codex GPT-6 | Cadranul de apropiere, traseul scurt al săgeții, animația de regăsire și testul pentru trecerea între unghiuri |
+| `Constellation/Map/`, `ConstellationTests/StarLayoutTests.swift` | asistat | Codex GPT-6 | Mișcare sincronizată a stelelor și liniilor, încadrare și poziționare a etichetelor, teste pentru deplasări și coliziuni |
+| `dashboard/index.html` | asistat | Codex GPT-6 | Demo offline cu date simulate și conectare la gateway doar pentru adresele cu token de sesiune |
+| `ConstellationWidget/`, `Constellation/LiveActivity/`, `ConstellationTests/ActivityAttributesTests.swift` | asistat | Codex GPT-6 | Afișarea prietenului apropiat, a distanței și a punctului de întâlnire în Live Activity, test pentru frecvența actualizărilor |
+| `Constellation/Core/ConstellationStore.swift`, `ConstellationTests/DemoTests.swift` | asistat | Codex GPT-6 | Poziții distincte și cronometru comun în demo, separarea prietenilor simulați de grupul real, resetarea între repetiții și teste cu două instanțe ale aplicației |
 | `SPEC.md` | scris înainte de eveniment (fără cod), cercetare asistată de AI | — | Permis de Art. 5.2 |
 | `AGENTS.md`, `CLAUDE.md` | asistat | Claude Code | |
 | `Constellation-Logo.svg`, `Constellation/AppIcon.icon` | generate în Codex și Icon Composer | Codex | Logo vectorial și iconiță iOS în Icon Composer, pe negru cu stele roz `#FFA0D1`; fără marca NIBIRU |
@@ -18,6 +25,7 @@
 | `dashboard/index.html` | generat | Claude Code | Dashboard F8: heatmap Canvas 2D pe harta oficială, generator simulat, suprimare k, flux SOS fictiv |
 | `Constellation/Core`, `Constellation/Mesh`, `Constellation/Messages`, `dashboard/gateway.py`, flux SOS live din `dashboard/index.html` | asistat | Codex GPT-6 | Cerere de ajutor BLE, gateway HTTP local, confirmare staff și UI; prototip de demo |
 | `Config/Constellation-Info.plist`, `project.yml` | asistat | Codex GPT-6 | Descrierea permisiunii de rețea locală și excepția ATS strict pentru gateway-ul LAN de demo |
+| `Constellation/Mesh/BLEMesh.swift`, `Constellation/Location/LocationService.swift`, `Constellation/Core/ConstellationStore.swift`, `Constellation/Messages/SOSRequestSheet.swift`, `ConstellationTests/BLEMeshLifecycleTests.swift` | asistat | Codex GPT-6 | Oprirea BLE/locației și ștergerea stării relay la ieșirea din grup; explicație corectă despre confidențialitatea poziției SOS; test pentru oprirea și repornirea transportului |
 
 ## Biblioteci și asset-uri terțe
 | Nume | Licență | Unde |

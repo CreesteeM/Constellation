@@ -87,7 +87,7 @@
 <header>
   <h1>NIBIRU • DISPECERAT</h1>
   <span class="badge">DATE SIMULATE</span>
-  <span class="live-status" id="gatewayStatus" role="status" aria-live="polite"><i></i><span>Gateway neconectat</span></span>
+  <span class="live-status" id="gatewayStatus" role="status" aria-live="polite"><i></i><span>Mod offline</span></span>
   <div class="stat">Dispozitive anonime pe hartă: <b class="num" id="devices">0</b></div>
 </header>
 <main>
@@ -122,7 +122,7 @@
 const MAP = { w: 3840, h: 2016 }, SITE = { x: 1430, y: 380, w: 2250, h: 1540 };
 const CELL = 98; // 30 m at 3.27 px/m
 const POIS = {
-  "Nibiru Arena": [2585, 1622], "Center Stage": [3206, 684], "Berăria Nibiru": [1771, 732], "The Fool": [2940, 1298],
+  "NIBIRU Arena": [2585, 1622], "Center Stage": [3206, 684], "Berăria NIBIRU": [1771, 732], "The Fool": [2940, 1298],
   "Space Theatre": [2868, 1075], "Muzeul Planetelor": [2239, 1346], "Parc de distracții": [2069, 552],
   "Roata panoramică": [1992, 1001], "Hype Play": [3034, 1406], "Punct medical": [1603, 953],
   "Acces rapid N": [1560, 427], "Acces rapid S": [3384, 1788],
@@ -132,9 +132,9 @@ const POIS = {
 const bell = (t, mid, width) => Math.exp(-((t - mid) ** 2) / (2 * width ** 2));
 const early = t => bell(t, 120, 150);
 const HOTSPOTS = [
-  ["Nibiru Arena", 230, t => 0.3 + 1.7 * bell(t, 370, 130)],
+  ["NIBIRU Arena", 230, t => 0.3 + 1.7 * bell(t, 370, 130)],
   ["Center Stage", 140, t => 0.2 + 1.0 * bell(t, 270, 45)],
-  ["Berăria Nibiru", 120, t => 0.4 + 0.6 * bell(t, 330, 90)],
+  ["Berăria NIBIRU", 120, t => 0.4 + 0.6 * bell(t, 330, 90)],
   ["The Fool", 110, t => 0.5 * early(t) + 0.2],
   ["Space Theatre", 100, t => 0.4 * early(t)],
   ["Hype Play", 100, t => 0.4 * early(t)],
@@ -207,8 +207,8 @@ function drawHeat(list) {
 
 // Fictional SOS feed (S1 not wired yet; a real one would come in via the phone gateway).
 const SOS = [
-  [52, "pierdut", "Parc de distracții", 1], [118, "medical", "Nibiru Arena", 3], [205, "pericol", "Berăria Nibiru", 2],
-  [262, "medical", "Center Stage", 4], [331, "pierdut", "Nibiru Arena", 5], [368, "medical", "Nibiru Arena", 2],
+  [52, "pierdut", "Parc de distracții", 1], [118, "medical", "NIBIRU Arena", 3], [205, "pericol", "Berăria NIBIRU", 2],
+  [262, "medical", "Center Stage", 4], [331, "pierdut", "NIBIRU Arena", 5], [368, "medical", "NIBIRU Arena", 2],
   [447, "pericol", "The Fool", 3], [552, "pierdut", "Acces rapid S", 1],
 ].map(([t, kind, zone, hops], i) => ({
   t, kind, zone, hops, at: [POIS[zone][0] + (rnd(i, 1, 3) - .5) * 160, POIS[zone][1] + (rnd(i, 2, 3) - .5) * 160],
@@ -400,8 +400,12 @@ for (const tt of [0, 300, 600]) for (const kk of [1, 5, 20])
   console.assert(visible(cells(tt), kk).every(c => c.count >= kk), `k=${kk} leaked at t=${tt}`);
 
 update();
-refreshLiveSOS().then(update);
-setInterval(async () => { if (await refreshLiveSOS()) update(); }, 5000);
+// The standalone demo needs no gateway. Only the URL issued by gateway.py enables live data.
+if (["http:", "https:"].includes(location.protocol) && new URLSearchParams(tokenQuery).get("token")) {
+  $("gatewayStatus").lastElementChild.textContent = "Se conectează la gateway…";
+  refreshLiveSOS().then(update);
+  setInterval(async () => { if (await refreshLiveSOS()) update(); }, 5000);
+}
 requestAnimationFrame(loop);
 </script>
 </body>
