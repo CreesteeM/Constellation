@@ -111,10 +111,10 @@ struct MapScreen: View {
         let pin = store.meetingPoint.map { t.screen(SiteMap.point(lat: $0.lat, lon: $0.lon)) }
         return ZStack {
             Color(hex: 0x0B0710) // fallback; SiteTerrain paints the illustrated surroundings over it
-            TerrainLayer(camera: t)
+            TerrainLayer(camera: t, avoid: Array(chrome.values) + starRects(t),
+                         overview: t.k < 0.27 && !store.members.isEmpty)
                 .equatable()
                 .allowsHitTesting(false)
-            landmarks(t, avoid: Array(chrome.values) + starRects(t))
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !animateMap || friends.isEmpty)) { tl in
                 starLayer(friends: friends, mine: mine, pin: pin, transform: t, now: tl.date)
             }
@@ -188,36 +188,6 @@ struct MapScreen: View {
                 baseOffset = offset
                 pinchAnchorSitePoint = nil
             }
-    }
-
-    /// Keep labels sharp and avoid the controls while the terrain moves underneath.
-    private func landmarks(_ t: MapTransform, avoid: [CGRect]) -> some View {
-        Canvas { ctx, canvasSize in
-            // Stages label first; a label that would overlap another or the glass chrome is skipped.
-            var taken = avoid.map { $0.insetBy(dx: -6, dy: -6) }
-            let overview = t.k < 0.27 && !store.members.isEmpty
-            let pois = t.visiblePOIs(overview: overview)
-            if overview { ctx.opacity = 0.52 }
-            let radii = pois.map { POIMarkers.draw($0, at: t.screen($0.at), k: t.k, in: &ctx) }
-            if overview { return }
-            for (poi, r) in zip(pois, radii) {
-                let c = t.screen(poi.at)
-                taken.append(CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
-            }
-            for (poi, radius) in zip(pois, radii) {
-                let c = t.screen(poi.at)
-                let label = ctx.resolve(Text(poi.name.replacingOccurrences(of: "Nibiru", with: "NIBIRU")).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(hex: 0x1A1020)))
-                let size = label.measure(in: canvasSize)
-                let at = CGPoint(x: c.x, y: c.y + radius + 5 + size.height / 2)
-                let box = CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height)
-                    .insetBy(dx: -5, dy: -2)   // white pill keeps labels legible on the light map
-                if taken.contains(where: { $0.intersects(box) }) { continue }
-                taken.append(box)
-                ctx.fill(Path(roundedRect: box, cornerRadius: box.height / 2), with: .color(.white.opacity(0.88)))
-                ctx.draw(label, at: at)
-            }
-        }
-        .allowsHitTesting(false)
     }
 
     // MARK: - Stars and lines
