@@ -2,9 +2,8 @@ import SwiftUI
 import CoreGraphics
 
 enum SiteTerrain {
-    /// Whole venue in site px (0...3840 x 0...2016). `point` maps site px -> screen; `k` = screen pt per site px (~0.13 zoomed out .. ~2 zoomed in).
-    static func draw(in ctx: inout GraphicsContext, size: CGSize, k: CGFloat, point: (CGFloat, CGFloat) -> CGPoint) {
-        let origin = point(0, 0)
+    /// Illustration in site pixels, with the origin and scale set by the map camera.
+    static func draw(in ctx: inout GraphicsContext, origin: CGPoint, k: CGFloat) {
         ctx.concatenate(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: origin.x, ty: origin.y))
 
         drawSurroundings(in: &ctx)
@@ -15,7 +14,7 @@ enum SiteTerrain {
         ctx.fill(SiteTerrainData.pathPath, with: .color(Color(hex: 0x30213A)))
         ctx.fill(SiteTerrainData.greenPath, with: .color(Color(hex: 0x171020)), style: layeredFill)
         // Beach uses muted plum so its shape stays readable without introducing a brown block.
-        fill(SiteContextData.sand, color: Color(hex: 0x25172E), in: &ctx)
+        fill(sand, color: Color(hex: 0x25172E), in: &ctx)
         ctx.fill(SiteTerrainData.asphaltPath, with: .color(Color(hex: 0x17121F)), style: layeredFill)
         ctx.fill(SiteTerrainData.markingsPath, with: .color(Color(hex: 0x493653)), style: layeredFill)
         ctx.fill(SiteTerrainData.treeBasePath, with: .color(Color(hex: 0x21142D)), style: layeredFill)
@@ -38,8 +37,18 @@ enum SiteTerrain {
         // The edge fade must not tint the sea: repaint it so the water reads as one surface past the map edge.
         drawCoastalWater(in: &ctx)
         drawLabels(in: &ctx, inverseScale: 1 / max(k, 0.001))
-        _ = size
     }
+
+    // Geometry never changes while panning. Build the paths once in site coordinates.
+    private static let green = areas(SiteContextData.green)
+    private static let sand = areas(SiteContextData.sand)
+    private static let water = areas(SiteContextData.water)
+    private static let buildings = path(SiteContextData.buildings, closed: true)
+    private static let rail = path(SiteContextData.rail)
+    private static let majorRoads = path(SiteContextData.majorRoad)
+    private static let localRoads = path(SiteContextData.localRoad)
+    private static let trails = path(SiteContextData.paths)
+    private static let coast = path(SiteContextData.coast)
 
     /// OSM surroundings projected into the same local coordinate system as the venue map.
     /// The venue itself is painted afterward, keeping its illustrated detail above context.
@@ -48,60 +57,60 @@ enum SiteTerrain {
         // Continue the same dark plum ground used by the illustrated festival map beyond its bounds.
         ctx.fill(backdrop, with: .color(Color(hex: 0x100A18)))
 
-        fill(SiteContextData.green, color: Color(hex: 0x21142D).opacity(0.9), in: &ctx)
-        fill(SiteContextData.sand, color: Color(hex: 0x25172E), in: &ctx)
-        fill(SiteContextData.water, color: Color(hex: 0x0B0914), in: &ctx)
+        fill(green, color: Color(hex: 0x21142D).opacity(0.9), in: &ctx)
+        fill(sand, color: Color(hex: 0x25172E), in: &ctx)
+        fill(water, color: Color(hex: 0x0B0914), in: &ctx)
 
-        var buildings = Path()
-        for footprint in SiteContextData.buildings where footprint.count > 2 {
-            buildings.addLines(footprint)
-            buildings.closeSubpath()
-        }
         ctx.fill(buildings, with: .color(Color(hex: 0x251831).opacity(0.95)), style: FillStyle(eoFill: true))
         ctx.stroke(buildings, with: .color(Color(hex: 0x614676).opacity(0.72)), lineWidth: 3)
 
-        let rail = path(SiteContextData.rail)
         ctx.stroke(rail, with: .color(Color(hex: 0x17121F)), style: StrokeStyle(lineWidth: 18, lineCap: .round))
         ctx.stroke(rail, with: .color(Color(hex: 0xA88FBB).opacity(0.68)), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [24, 16]))
 
-        let majorRoads = path(SiteContextData.majorRoad)
         ctx.stroke(majorRoads, with: .color(Color(hex: 0x17121F)), style: StrokeStyle(lineWidth: 27, lineCap: .round, lineJoin: .round))
         ctx.stroke(majorRoads, with: .color(Color(hex: 0x493653)), style: StrokeStyle(lineWidth: 12, lineCap: .round, lineJoin: .round))
-        let localRoads = path(SiteContextData.localRoad)
         ctx.stroke(localRoads, with: .color(Color(hex: 0x17121F)), style: StrokeStyle(lineWidth: 19, lineCap: .round, lineJoin: .round))
         ctx.stroke(localRoads, with: .color(Color(hex: 0x493653).opacity(0.9)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
-        ctx.stroke(path(SiteContextData.paths), with: .color(Color(hex: 0xC2A4D7).opacity(0.34)), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [22, 14]))
+        ctx.stroke(trails, with: .color(Color(hex: 0xC2A4D7).opacity(0.34)), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [22, 14]))
     }
 
     /// Extends one continuous sea fill from the OSM coastline across the festival map and
     /// the surrounding map. Keeping this above the site illustration removes the hard seam.
+    private static let seaAreas: [Path] = SiteContextData.coast.compactMap { coastline in
+        guard let first = coastline.first, let last = coastline.last, coastline.count > 1 else { return nil }
+        var sea = Path()
+        sea.addLines(coastline)
+        sea.addLine(to: CGPoint(x: 8_000, y: last.y))
+        sea.addLine(to: CGPoint(x: 8_000, y: first.y))
+        sea.closeSubpath()
+        return sea
+    }
+
     private static func drawCoastalWater(in ctx: inout GraphicsContext) {
-        for coastline in SiteContextData.coast where coastline.count > 1 {
-            var sea = Path()
-            sea.addLines(coastline)
-            sea.addLine(to: CGPoint(x: 8_000, y: coastline.last!.y))
-            sea.addLine(to: CGPoint(x: 8_000, y: coastline[0].y))
-            sea.closeSubpath()
-            ctx.fill(sea, with: .color(Color(hex: 0x0B0914)))
-        }
-        let coast = path(SiteContextData.coast)
+        fill(seaAreas, color: Color(hex: 0x0B0914), in: &ctx)
         ctx.stroke(coast, with: .color(Color(hex: 0x0B0914)), style: StrokeStyle(lineWidth: 24, lineCap: .round))
         ctx.stroke(coast, with: .color(Color(hex: 0xA77BC4).opacity(0.46)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
     }
 
-    private static func fill(_ features: [[CGPoint]], color: Color, in ctx: inout GraphicsContext) {
-        for points in features where points.count > 2 {
+    private static func areas(_ features: [[CGPoint]]) -> [Path] {
+        features.compactMap { points in
+            guard points.count > 2 else { return nil }
             var area = Path()
             area.addLines(points)
             area.closeSubpath()
-            ctx.fill(area, with: .color(color))
+            return area
         }
     }
 
-    private static func path(_ features: [[CGPoint]]) -> Path {
+    private static func fill(_ areas: [Path], color: Color, in ctx: inout GraphicsContext) {
+        for area in areas { ctx.fill(area, with: .color(color)) }
+    }
+
+    private static func path(_ features: [[CGPoint]], closed: Bool = false) -> Path {
         var result = Path()
-        for points in features where points.count > 1 {
+        for points in features where points.count > (closed ? 2 : 1) {
             result.addLines(points)
+            if closed { result.closeSubpath() }
         }
         return result
     }

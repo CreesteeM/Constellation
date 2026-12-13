@@ -7,7 +7,6 @@ struct MapScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var zoom: CGFloat = 1
-    @State private var baseZoom: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var baseOffset: CGSize = .zero
     @State private var pinchAnchorSitePoint: CGPoint?
@@ -104,7 +103,10 @@ struct MapScreen: View {
         let pin = store.meetingPoint.map { t.screen(SiteMap.point(lat: $0.lat, lon: $0.lon)) }
         return ZStack {
             Color(hex: 0x0B0710) // fallback; SiteTerrain paints the illustrated surroundings over it
-            siteArtwork(t, avoid: Array(chrome.values) + starRects(t))
+            TerrainLayer(camera: t)
+                .equatable()
+                .allowsHitTesting(false)
+            landmarks(t, avoid: Array(chrome.values) + starRects(t))
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !animateMap || friends.isEmpty)) { tl in
                 starLayer(friends: friends, mine: mine, pin: pin, transform: t, now: tl.date)
             }
@@ -136,54 +138,57 @@ struct MapScreen: View {
         }
         .coordinateSpace(.named("map"))
         .contentShape(.rect)
-        .onTapGesture(count: 1, coordinateSpace: .local) { loc in
-            if placingPin { pinSitePoint = t.site(loc) }
-        }
-        .gesture(SimultaneousGesture(
-            DragGesture(minimumDistance: 4)
-                .onChanged { value in
-                    guard pinchAnchorSitePoint == nil else { return }
-                    offset = CGSize(width: baseOffset.width + value.translation.width,
-                                    height: baseOffset.height + value.translation.height)
-                }
-                .onEnded { _ in
-                    if pinchAnchorSitePoint == nil { baseOffset = offset }
-                },
-            MagnifyGesture()
-                .onChanged { value in
-                    if pinchAnchorSitePoint == nil {
-                        let anchor = CGPoint(x: size.width * value.startAnchor.x,
-                                             y: size.height * value.startAnchor.y)
-                        pinchStartLocation = anchor
-                        pinchStartZoom = zoom
-                        pinchAnchorSitePoint = MapTransform(view: size, zoom: zoom, offset: offset).site(anchor)
-                    }
-                    let nextZoom = min(Self.maxZoom, max(Self.minZoom, pinchStartZoom * value.magnification))
-                    zoom = nextZoom
-                    if let anchorSite = pinchAnchorSitePoint {
-                        offset = MapTransform.offset(keeping: anchorSite, at: pinchStartLocation,
-                                                     view: size, zoom: nextZoom)
-                    }
-                }
-                .onEnded { _ in
-                    baseZoom = zoom
-                    baseOffset = offset
-                    pinchAnchorSitePoint = nil
-                }))
+        .simultaneousGesture(SpatialTapGesture().onEnded { pinSitePoint = t.site($0.location) },
+                             isEnabled: placingPin)
+        .gesture(pan)
+        .simultaneousGesture(pinch(in: size))
         .onAppear { viewSize = size; startFrame() }
         .onChange(of: size) { viewSize = size }
     }
 
-    /// Native redraw of the official map (SiteTerrain) with legend locations as markers and labels.
-    private func siteArtwork(_ t: MapTransform, avoid: [CGRect]) -> some View {
+    // Let a single finger move immediately, even when a pinch never starts.
+    private var pan: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .named("map"))
+            .onChanged { value in
+                guard pinchAnchorSitePoint == nil, demoDrag == nil else { return }
+                offset = CGSize(width: baseOffset.width + value.translation.width,
+                                height: baseOffset.height + value.translation.height)
+            }
+            .onEnded { _ in
+                if pinchAnchorSitePoint == nil { baseOffset = offset }
+            }
+    }
+
+    private func pinch(in size: CGSize) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                if pinchAnchorSitePoint == nil {
+                    let anchor = CGPoint(x: size.width * value.startAnchor.x,
+                                         y: size.height * value.startAnchor.y)
+                    pinchStartLocation = anchor
+                    pinchStartZoom = zoom
+                    pinchAnchorSitePoint = MapTransform(view: size, zoom: zoom, offset: offset).site(anchor)
+                }
+                let nextZoom = min(Self.maxZoom, max(Self.minZoom, pinchStartZoom * value.magnification))
+                zoom = nextZoom
+                if let anchorSite = pinchAnchorSitePoint {
+                    offset = MapTransform.offset(keeping: anchorSite, at: pinchStartLocation,
+                                                 view: size, zoom: nextZoom)
+                }
+            }
+            .onEnded { _ in
+                baseOffset = offset
+                pinchAnchorSitePoint = nil
+            }
+    }
+
+    /// Keep labels sharp and avoid the controls while the terrain moves underneath.
+    private func landmarks(_ t: MapTransform, avoid: [CGRect]) -> some View {
         Canvas { ctx, canvasSize in
-            var terrain = ctx   // SiteTerrain applies its own site→screen transform; keep ctx in screen space
-            SiteTerrain.draw(in: &terrain, size: canvasSize, k: t.k) { t.screen(CGPoint(x: $0, y: $1)) }
             // Stages label first; a label that would overlap another or the glass chrome is skipped.
             var taken = avoid.map { $0.insetBy(dx: -6, dy: -6) }
             let overview = t.k < 0.27 && !store.members.isEmpty
-            let pois = SiteMap.pois.filter { !overview || $0.kind == .stage || $0.kind == .medical }
-                .sorted(by: { $0.kind == .stage && $1.kind != .stage })
+            let pois = t.visiblePOIs(overview: overview)
             if overview { ctx.opacity = 0.52 }
             let radii = pois.map { POIMarkers.draw($0, at: t.screen($0.at), k: t.k, in: &ctx) }
             if overview { return }
@@ -420,7 +425,6 @@ struct MapScreen: View {
         let kx = free.width / max(rect.width, 1), ky = free.height / max(rect.height, 1)
         let fitK = fill ? max(kx, ky) : min(kx, ky)
         zoom = min(Self.maxZoom, max(Self.minZoom, fitK / MapTransform(view: viewSize, zoom: 1, offset: .zero).k))
-        baseZoom = zoom
         let p = MapTransform(view: viewSize, zoom: zoom, offset: .zero).screen(CGPoint(x: rect.midX, y: rect.midY))
         offset = CGSize(width: free.midX - p.x, height: free.midY - p.y)
         baseOffset = offset
@@ -831,7 +835,7 @@ private struct FriendsListSheet: View {
 }
 
 /// site point ↔ screen point: screen = viewCenter + offset + (site − siteCenter) · k
-struct MapTransform {
+struct MapTransform: Equatable {
     let view: CGSize
     let zoom: CGFloat
     let offset: CGSize
@@ -841,6 +845,14 @@ struct MapTransform {
     func screen(_ p: CGPoint) -> CGPoint {
         CGPoint(x: view.width / 2 + offset.width + (p.x - SiteMap.size.width / 2) * k,
                 y: view.height / 2 + offset.height + (p.y - SiteMap.size.height / 2) * k)
+    }
+
+    /// Keep a margin for labels whose marker is just outside the viewport.
+    func visiblePOIs(overview: Bool) -> [SiteMap.POI] {
+        let visible = CGRect(origin: .zero, size: view).insetBy(dx: -120, dy: -60)
+        return SiteMap.pois.filter {
+            (!overview || $0.kind == .stage || $0.kind == .medical) && visible.contains(screen($0.at))
+        }
     }
 
     func site(_ s: CGPoint) -> CGPoint {
